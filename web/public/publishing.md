@@ -327,14 +327,14 @@ jobs:
     uses: DocFoxHound/slop-build/.github/workflows/build.yml@v1
     with:
       app: my-game                # your store address
-      slop-url: https://slop.example   # the SLAPorSLOP site
+      slop-url: https://slaporslop.games   # the SLAPorSLOP site
       project-type: rust          # one of the project types below
 ```
 
 | Input | Meaning |
 |---|---|
 | `app` | Your app's store address on SLAPorSLOP (required) |
-| `slop-url` | The SLAPorSLOP site (required) |
+| `slop-url` | The SLAPorSLOP site (required): `https://slaporslop.games`, exactly. Not an address with `sslip.io` in it (that's SLAPorSLOP's test server), and not the address of your own website. When `slop-url` is wrong, the repository check gives the right value. |
 | `project-type` | What to build (required): see **Project types** below |
 | `project-path` | Where the project is in the repository (default: the top) |
 | `platforms` | Comma-separated, from `windows,linux` (default: both). Match your store page. |
@@ -383,7 +383,7 @@ For example, a Godot game:
 ```yaml
     with:
       app: my-godot-game
-      slop-url: https://slop.example
+      slop-url: https://slaporslop.games
       project-type: godot
       godot-version: "4.3"
 ```
@@ -1865,7 +1865,7 @@ repository on GitHub's runners, so nobody can sign anything else in your name.
        uses: DocFoxHound/slop-build/.github/workflows/build.yml@v1
        with:
          app: my-game
-         slop-url: https://slop.example
+         slop-url: https://slaporslop.games
          project-type: rust
          signpath-organization-id: 00000000-0000-0000-0000-000000000000
        secrets:
@@ -1934,7 +1934,7 @@ jobs:
     with:
       tag: ${{ inputs.tag }}
       app: my-game                     # your store address
-      slop-url: https://slop.example   # the SLAPorSLOP site
+      slop-url: https://slaporslop.games   # the SLAPorSLOP site
 ```
 
 SLAPorSLOP only accepts the results from your app's own repository, from its own unchanged
@@ -1960,7 +1960,7 @@ three environment variables for your game:
 | Variable | Meaning |
 |---|---|
 | `SLOP_PULSE_TOKEN` | A one-time token for this play session |
-| `SLOP_PULSE_URL` | Where to send pings, e.g. `https://slop.example/v1/pulse` |
+| `SLOP_PULSE_URL` | Where to send pings, e.g. `https://slaporslop.games/v1/pulse` |
 | `SLOP_PULSE_INTERVAL` | Seconds between heartbeats (60) |
 
 Your game sends the token, and nothing else, as JSON `{"token": "<SLOP_PULSE_TOKEN>"}`:

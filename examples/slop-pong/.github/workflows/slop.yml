@@ -16,7 +16,7 @@ jobs:
     uses: DocFoxHound/slop-build/.github/workflows/build.yml@v1
     with:
       app: slop-pong
-      slop-url: https://slop.188-68-41-241.sslip.io
+      slop-url: https://slaporslop.games
       project-type: godot
       godot-version: "4.4.1"
       godot-preset-windows: Windows Desktop
