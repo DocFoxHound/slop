@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 
-import { browsingKey, displayAddress, fragmentId, furthest, isTestSite, isTyping, siteOrigin } from "./browsing";
+import { browsingKey, displayAddress, fragmentId, furthest, isTestSite, isTyping, ownAddress, siteOrigin } from "./browsing";
 
 describe("furthest", () => {
   it("drops what was ahead on a new page, keeps it going back and forth", () => {
@@ -107,5 +107,15 @@ describe("isTestSite", () => {
     expect(isTestSite("https://slaporslop.games")).toBe(false);
     expect(isTestSite("https://sslip.io.example.com")).toBe(false);
     expect(isTestSite("not an address")).toBe(false);
+  });
+});
+
+describe("ownAddress", () => {
+  it("names the site the guide is read on, as the server does", () => {
+    const guide = "slop-url: https://slaporslop.games\nExample (on slaporslop.games): https://slaporslop.games/mcp";
+    expect(ownAddress(guide, "https://slop.188-68-41-241.sslip.io")).toBe(
+      "slop-url: https://slop.188-68-41-241.sslip.io\nExample (on slop.188-68-41-241.sslip.io): https://slop.188-68-41-241.sslip.io/mcp",
+    );
+    expect(ownAddress(guide, "https://slaporslop.games")).toBe(guide);
   });
 });

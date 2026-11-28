@@ -479,7 +479,7 @@ pub fn router(state: AppState) -> anyhow::Result<Router> {
     // Optionally serve the built website (web/dist) from the same origin, so one process runs the
     // whole site. Otherwise everything outside /v1 is a JSON 404.
     router = match &state.config.web_dir {
-        Some(dir) => router.fallback_service(web::service(dir)),
+        Some(dir) => router.fallback_service(web::service(dir, state.config.public_url.as_str())),
         None => router.fallback(not_found),
     };
     // The play origin serves demos and nothing else; demos are only on it.

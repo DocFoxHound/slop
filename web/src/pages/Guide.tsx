@@ -7,7 +7,7 @@ import { useLocation } from "react-router";
 
 import { Loading } from "../components/ui";
 import { useDocumentTitle, useLoad } from "../hooks";
-import { fragmentId } from "../browsing";
+import { fragmentId, ownAddress, thisSite } from "../browsing";
 import { renderDocument } from "../markdown";
 import { openExternal } from "../platform";
 
@@ -19,7 +19,7 @@ export function Guide() {
       fetch("/publishing.md").then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.text();
-      }),
+      }).then((text) => ownAddress(text, thisSite())),
     [],
   );
   const body = useRef<HTMLDivElement>(null);
@@ -65,7 +65,7 @@ export function Guide() {
 
 /** Points makers at the easy route: hand this page to their AI assistant. */
 function AiNotice() {
-  const prompt = `Read ${window.location.origin}/publishing.md. Tell me what's required and what's optional for publishing on SLAPorSLOP, then set up my project so it's ready to deploy there.`;
+  const prompt = `Read ${thisSite()}/publishing.md. Tell me what's required and what's optional for publishing on SLAPorSLOP, then set up my project so it's ready to deploy there.`;
   const [copied, setCopied] = useState(false);
   const copy = () => {
     void navigator.clipboard?.writeText(prompt).then(() => {

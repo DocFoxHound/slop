@@ -48,9 +48,24 @@ export function isTestSite(origin: string): boolean {
 
 declare const __SLOP_SITE_URL__: string;
 
+/** This page's site: the address bar's, or in the desktop app the site it was built for. */
+export function thisSite(): string {
+  return siteOrigin(window.location, typeof __SLOP_SITE_URL__ === "string" ? __SLOP_SITE_URL__ : "");
+}
+
 /** Whether this page belongs to a test site, in a browser or in the desktop app built for one. */
 export function onTestSite(): boolean {
-  return isTestSite(siteOrigin(window.location, typeof __SLOP_SITE_URL__ === "string" ? __SLOP_SITE_URL__ : ""));
+  return isTestSite(thisSite());
+}
+
+/**
+ * A guide written for slaporslop.games (public/publishing.md), with `site`'s address instead: what
+ * the server does when it serves the guides (crates/slop-api/src/web.rs, own_address), for the
+ * desktop app, whose copy of the guide comes from the app itself.
+ */
+export function ownAddress(text: string, site: string): string {
+  const host = site.replace(/^[a-z]+:\/\//, "");
+  return text.replaceAll("https://slaporslop.games", site).replaceAll("(on slaporslop.games)", `(on ${host})`);
 }
 
 /** The name in window and tab titles: "SLAPorSLOP Dev" on a test site, so nobody takes it for the real one. */

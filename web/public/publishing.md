@@ -334,7 +334,7 @@ jobs:
 | Input | Meaning |
 |---|---|
 | `app` | Your app's store address on SLAPorSLOP (required) |
-| `slop-url` | The SLAPorSLOP site (required): `https://slaporslop.games`, exactly. Not an address with `sslip.io` in it (that's SLAPorSLOP's test server), and not the address of your own website. When `slop-url` is wrong, the repository check gives the right value. |
+| `slop-url` | The SLAPorSLOP site (required): `https://slaporslop.games`, exactly, the site this guide came from. Not your own website's address. When `slop-url` is wrong, the repository check gives the right value. |
 | `project-type` | What to build (required): see **Project types** below |
 | `project-path` | Where the project is in the repository (default: the top) |
 | `platforms` | Comma-separated, from `windows,linux` (default: both). Match your store page. |
