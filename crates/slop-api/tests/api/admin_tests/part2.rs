@@ -204,6 +204,55 @@ async fn viewing_as_a_simulated_user_needs_the_sandbox_switch(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "slop_api::MIGRATOR")]
+async fn on_the_test_sites_own_database_only_staff_view_as(db: PgPool) {
+    // The test site's database (not a sandbox), holding a simulated store beside real accounts.
+    let name = "slop_admin2_viewas_dev";
+    let pool = scratch_database(&db, name).await;
+    slop_api::MIGRATOR.run(&pool).await.unwrap();
+    sqlx::query(
+        "create table sim_users (user_id uuid primary key, personas text not null, taste jsonb not null, activity real not null)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let app = test_app_with(pool.clone(), |c| {
+        c.simulation = true;
+        c.public_url = "https://slop.188-68-41-241.sslip.io".parse().unwrap();
+    })
+    .await;
+    let (player, _) = app.user("Sim 1 roguelike fan", "US").await;
+    sqlx::query("insert into sim_users values ($1, 'roguelike fan:1', '{}', 1)")
+        .bind(player)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let (_, someone) = app.user("Someone Else", "US").await;
+    let (_, admin) = make_admin(&app, "Olive Owner").await;
+    for cookie in [None, Some(&someone)] {
+        let ask = |r: Req| match cookie {
+            Some(c) => r.cookie(c),
+            None => r,
+        };
+        let users = app.send(ask(req(Method::GET, "/v1/sim/users"))).await;
+        assert_eq!(users.status(), StatusCode::NOT_FOUND);
+        let login = app
+            .send(ask(req(Method::POST, format!("/v1/sim/login/{player}"))))
+            .await;
+        assert_eq!(login.status(), StatusCode::NOT_FOUND);
+    }
+    let users = app
+        .send(req(Method::GET, "/v1/sim/users").cookie(&admin))
+        .await;
+    assert_eq!(users.status(), StatusCode::OK);
+    let login = app
+        .send(req(Method::POST, format!("/v1/sim/login/{player}")).cookie(&admin))
+        .await;
+    assert_eq!(login.status(), StatusCode::NO_CONTENT);
+    drop(app);
+    drop_database(&db, pool, name).await;
+}
+
+#[sqlx::test(migrator = "slop_api::MIGRATOR")]
 async fn a_sandbox_not_generated_yet_has_nobody_to_view_as(db: PgPool) {
     // SLOP_SIMULATION on, but `simulate generate` hasn't made its tables yet.
     let app = test_app_with(db, |c| c.simulation = true).await;
@@ -219,6 +268,12 @@ async fn a_sandbox_not_generated_yet_has_nobody_to_view_as(db: PgPool) {
 
 #[sqlx::test(migrator = "slop_api::MIGRATOR")]
 async fn the_sandbox_guard_refuses_any_other_database(db: PgPool) {
+    // slaporslop.games: the live simulated store (the pulse) is refused off a sandbox too.
+    let live_site = test_app_with(db.clone(), |c| {
+        c.public_url = "https://slaporslop.games".parse().unwrap()
+    })
+    .await
+    .config;
     // Test databases count as sandboxes (that's how the simulation test runs).
     let name = slop_api::sim::ensure_sandbox(&db).await.unwrap();
     assert!(name.starts_with("_sqlx_test"), "{name}");
@@ -255,10 +310,16 @@ async fn the_sandbox_guard_refuses_any_other_database(db: PgPool) {
         .await
         .unwrap_err();
         assert!(err.to_string().contains("sandbox"), "{err}");
-        let err = slop_api::sim::pulse_tick(&pool, &mut slop_api::sim::Rng::new(1))
+        let err = slop_api::sim::pulse_tick(&pool, &live_site, &mut slop_api::sim::Rng::new(1))
             .await
             .unwrap_err();
         assert!(err.to_string().contains("sandbox"), "{err}");
+        // A test site's database may hold it, beside its real test data.
+        let mut test_site = live_site.clone();
+        test_site.public_url = "https://slop.188-68-41-241.sslip.io".parse().unwrap();
+        slop_api::sim::ensure_allowed(&pool, &test_site)
+            .await
+            .unwrap();
         drop_database(&db, pool, other).await;
     }
 }
@@ -272,7 +333,7 @@ async fn simulated_live_players_replace_the_last_set_and_are_counted(db: PgPool)
     let (busy, quiet) = (app_id(&app, "busy").await, app_id(&app, "quiet").await);
     let mut players = vec![];
     for i in 0..12 {
-        let (id, _) = app.user(&format!("Player {i}"), "US").await;
+        let (id, _) = app.user(&format!("Sim player {i}"), "US").await;
         sqlx::query(
             "insert into user_app_usage (user_id, app_id, playtime_seconds) values ($1, $2, 600)",
         )
@@ -304,18 +365,64 @@ async fn simulated_live_players_replace_the_last_set_and_are_counted(db: PgPool)
     .await
     .unwrap();
 
-    let live = slop_api::sim::pulse_tick(&app.db, &mut slop_api::sim::Rng::new(3))
+    // A real player, on the test site beside the simulated store: never a simulated player, and
+    // their own session on a real app is left alone.
+    let (tester, _) = app.user("Real Tester", "US").await;
+    sqlx::query(
+        "insert into user_app_usage (user_id, app_id, playtime_seconds) values ($1, $2, 600)",
+    )
+    .bind(tester)
+    .bind(busy)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let (real_maker, _) = app.user("Real Maker", "US").await;
+    listed_with(&app, real_maker, "real-game", "released", "").await;
+    let real_game = app_id(&app, "real-game").await;
+    sqlx::query(
+        "insert into pulse_sessions (id, token_hash, app_id, user_id, started_at, last_beat_at)
+         values ($1, 'real-token', $2, $3, now(), now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(real_game)
+    .bind(tester)
+    .execute(&app.db)
+    .await
+    .unwrap();
+
+    let live = slop_api::sim::pulse_tick(&app.db, &app.config, &mut slop_api::sim::Rng::new(3))
         .await
         .unwrap();
     let busy_live = live[&busy];
     assert!((1..=12).contains(&busy_live), "{live:?}");
     assert!(!live.contains_key(&quiet));
-    let sessions: Vec<(Uuid, i64)> =
-        sqlx::query_as("select app_id, count(*) from pulse_sessions group by app_id")
-            .fetch_all(&app.db)
-            .await
-            .unwrap();
+    assert!(!live.contains_key(&real_game));
+    let sessions: Vec<(Uuid, i64)> = sqlx::query_as(
+        "select app_id, count(*) from pulse_sessions where app_id <> $1 group by app_id",
+    )
+    .bind(real_game)
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
     assert_eq!(sessions, [(busy, busy_live)], "only the new set");
+    let tester_playing: bool = sqlx::query_scalar(
+        "select exists (select 1 from pulse_sessions where user_id = $1 and app_id = $2)",
+    )
+    .bind(tester)
+    .bind(real_game)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert!(tester_playing, "a real player's session stays");
+    let tester_simulated: bool = sqlx::query_scalar(
+        "select exists (select 1 from pulse_sessions where user_id = $1 and app_id = $2)",
+    )
+    .bind(tester)
+    .bind(busy)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert!(!tester_simulated, "real players are never simulated");
     // The real sampler counted them (pulse::sample).
     let counted: i32 = sqlx::query_scalar(
         "select players from pulse_counts where app_id = $1 order by bucket desc limit 1",
@@ -3163,13 +3270,18 @@ async fn the_simulation_commands_print_json_and_refuse_a_real_database(db: PgPoo
         .await
         .unwrap();
     assert!(still);
-    let refused =
-        serve_until_listening(&[("DATABASE_URL", &real_url), ("SLOP_SIMULATION", "true")])
-            .await
-            .err()
-            .expect("refused");
+    // Served as slaporslop.games: refused. (A test site, localhost or *.sslip.io, may run it on
+    // its own database, beside its real test data.)
+    let refused = serve_until_listening(&[
+        ("DATABASE_URL", &real_url),
+        ("SLOP_SIMULATION", "true"),
+        ("SLOP_PUBLIC_URL", "https://slaporslop.games"),
+    ])
+    .await
+    .err()
+    .expect("refused");
     assert!(
-        refused.contains("SLOP_SIMULATION is only allowed on a sandbox database"),
+        refused.contains("SLOP_SIMULATION is only allowed on a sandbox database or a test site"),
         "{refused}"
     );
     drop_database(&db, real, name).await;

@@ -366,8 +366,9 @@ function SimulationBanner() {
   if (!server.data?.simulation) return null;
   return (
     <div className="sim-banner" role="note">
-      <b>Simulation sandbox.</b> Every app, player and vote here is made up, to test recommendations and ratings.{" "}
-      <Link to="/sim">View as a simulated user</Link>
+      <b>Simulated store.</b> Apps by "Sim maker" accounts, and their players and votes, are made up, to test
+      recommendations and ratings beside the real test apps. Staff can{" "}
+      <Link to="/sim">view as a simulated user</Link>.
     </div>
   );
 }

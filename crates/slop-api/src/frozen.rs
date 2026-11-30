@@ -289,14 +289,18 @@ pub async fn end_grace(state: &AppState) -> anyhow::Result<usize> {
 }
 
 /// The apps whose repositories are due a check: everything that's in the store, waiting to be,
-/// or shared, except drafts nobody has seen.
+/// or shared, except drafts nobody has seen, and the simulated store's apps (sim.rs), whose
+/// repositories are invented: on the test site they sit beside real ones.
 async fn due(state: &AppState) -> sqlx::Result<Vec<(Uuid, String, bool)>> {
-    sqlx::query_as(
+    sqlx::query_as(concat!(
         "select a.id, a.repo_url, a.visibility = 'public' from apps a
          where (a.status <> 'draft' or a.visibility = 'private' or a.frozen_at is not null)
            and (a.repo_checked_at is null or a.repo_checked_at < now() - $1)
-         order by a.repo_checked_at nulls first limit $2",
-    )
+           and a.id not in (",
+        crate::sim::sim_apps_sql!(),
+        ")
+         order by a.repo_checked_at nulls first limit $2"
+    ))
     .bind(CHECK_EVERY)
     .bind(BATCH)
     .fetch_all(&state.db)

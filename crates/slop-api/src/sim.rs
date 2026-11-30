@@ -2,10 +2,13 @@
 //! The simulation sandbox: a made-up store full of apps and players, for testing recommendations
 //! ("For you"), ratings (% Slaps over time) and player counts against a known truth.
 //!
-//! **Only ever on a sandbox database** (its name ends in `_sim`, or a test database): it writes
-//! thousands of fake users, apps, votes and player counts. `slop-api simulate …` refuses
-//! anywhere else, and the server only offers "view as a simulated user" when `SLOP_SIMULATION`
-//! is set on a sandbox database.
+//! **Made on a sandbox database only** (its name ends in `_sim`, or a test database): `generate`
+//! wipes it and writes thousands of fake users, apps, votes and player counts, and refuses
+//! anywhere else. **Live on the test site too:** the test server's database holds a copy of a
+//! generated store beside its real test data (deploy/README.md, "The simulated store"), so
+//! `SLOP_SIMULATION`, "view as a simulated user" and the pulse are allowed there
+//! (`ensure_allowed`), touching only the simulation's own apps and accounts (`sim_apps_sql!`).
+//! Never on slaporslop.games.
 //!
 //! **The hidden truth.** Every simulated user has a taste (a weight per tag, from one or two
 //! personas such as "roguelike fan" or "developer"; some are gamers who also use a few tools),
@@ -35,6 +38,7 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
+    admin_web::AdminUser,
     auth::session,
     catalog::AppKind,
     config::Config,
@@ -46,6 +50,46 @@ use crate::{
 
 // ---------------------------------------------------------------------------------------------
 // Guard
+
+/// The simulation's own accounts, as SQL for `in (…)`: "Sim …" names that never signed in with a
+/// provider (a real account under such a name has an identity, and never counts).
+macro_rules! sim_users_sql {
+    () => {
+        "select u.id from users u where u.display_name like 'Sim %' \
+         and not exists (select 1 from identities i where i.user_id = u.id)"
+    };
+}
+/// The simulation's apps, as SQL for `in (…)`: the ones its makers made, branches and mods too.
+macro_rules! sim_apps_sql {
+    () => {
+        concat!(
+            "select sa.id from apps sa where sa.maker_id in (",
+            $crate::sim::sim_users_sql!(),
+            ")"
+        )
+    };
+}
+pub(crate) use {sim_apps_sql, sim_users_sql};
+
+/// Whether this server is a test site: its address is localhost, 127.0.0.1 or *.sslip.io, the
+/// rule behind the DEV badge and the desktop's "Slop Dev" builds. Never slaporslop.games.
+pub fn on_test_site(config: &Config) -> bool {
+    matches!(config.public_url.host_str(),
+        Some(host) if host == "localhost" || host == "127.0.0.1" || host.ends_with(".sslip.io"))
+}
+
+/// Refuses unless the simulated store may be live here (`SLOP_SIMULATION`, the pulse): a sandbox
+/// database, or a test site's, where it sits beside the real test data.
+pub async fn ensure_allowed(db: &PgPool, config: &Config) -> anyhow::Result<String> {
+    if on_test_site(config) {
+        return Ok(sqlx::query_scalar("select current_database()::text")
+            .fetch_one(db)
+            .await?);
+    }
+    ensure_sandbox(db).await.context(
+        "the simulated store is only live on a sandbox database or a test site (localhost, *.sslip.io)",
+    )
+}
 
 /// Refuses unless this is a sandbox: a database named `…_sim`, or a test database.
 pub async fn ensure_sandbox(db: &PgPool) -> anyhow::Result<String> {
@@ -1476,30 +1520,43 @@ async fn bulk<T>(
 /// Makes "playing now" look like a real evening: replaces the sandbox's live Pulse sessions with
 /// a fresh set, sized from each game's recent daily players and the time of day. Returns how
 /// many sessions each app got, so the report can check what the real code counts.
-pub async fn pulse_tick(db: &PgPool, rng: &mut Rng) -> anyhow::Result<HashMap<Uuid, i64>> {
-    ensure_sandbox(db).await?;
+pub async fn pulse_tick(
+    db: &PgPool,
+    config: &Config,
+    rng: &mut Rng,
+) -> anyhow::Result<HashMap<Uuid, i64>> {
+    ensure_allowed(db, config).await?;
     let hour = OffsetDateTime::now_utc().hour() as f64;
     let curve = 0.25 + 0.75 * (((hour - 19.0) / 24.0 * std::f64::consts::TAU).cos() * 0.5 + 0.5);
-    let recent: Vec<(Uuid, f64)> = sqlx::query_as(
+    // Only the simulation's apps and players: on the test site, real players' sessions are real.
+    let recent: Vec<(Uuid, f64)> = sqlx::query_as(concat!(
         "select app_id, avg(peak)::float8 from (
              select app_id, date_trunc('day', bucket) d, max(players) peak from pulse_counts
-             where bucket > now() - interval '7 days' group by 1, 2) x group by app_id",
-    )
+             where bucket > now() - interval '7 days' and app_id in (",
+        sim_apps_sql!(),
+        ") group by 1, 2) x group by app_id"
+    ))
     .fetch_all(db)
     .await?;
     let mut tx = db.begin().await?;
-    sqlx::query("delete from pulse_sessions")
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(concat!(
+        "delete from pulse_sessions where app_id in (",
+        sim_apps_sql!(),
+        ")"
+    ))
+    .execute(&mut *tx)
+    .await?;
     let mut live = HashMap::new();
     for (app, avg) in recent {
         let want = (avg * curve * (0.8 + 0.4 * rng.f())).round() as i64;
         if want == 0 {
             continue;
         }
-        let players: Vec<Uuid> = sqlx::query_scalar(
-            "select user_id from user_app_usage where app_id = $1 order by md5(user_id::text || $2) limit $3",
-        )
+        let players: Vec<Uuid> = sqlx::query_scalar(concat!(
+            "select user_id from user_app_usage where app_id = $1 and user_id in (",
+            sim_users_sql!(),
+            ") order by md5(user_id::text || $2) limit $3"
+        ))
         .bind(app)
         .bind(rng.next_u64().to_string())
         .bind(want)
@@ -2001,7 +2058,7 @@ pub async fn report(
     }
 
     // Players: make a live evening, then ask the real code.
-    let live = pulse_tick(db, &mut rng).await?;
+    let live = pulse_tick(db, config, &mut rng).await?;
     for (app, made) in &live {
         let p = crate::pulse::player_stats(db, *app).await?;
         r.players_checked += 1;
@@ -2042,7 +2099,9 @@ pub fn correlation(pairs: &[(f64, f64)]) -> f64 {
 }
 
 // ---------------------------------------------------------------------------------------------
-// "View as a simulated user", on the sandbox site only (SLOP_SIMULATION)
+// "View as a simulated user" (SLOP_SIMULATION): for anyone on a sandbox database; on the test
+// site, only for signed-in staff, since it signs whoever asks in as an account (pentest,
+// 2026-11-30: the open sandbox let anyone act as its makers).
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -2067,10 +2126,22 @@ async fn generated(db: &PgPool) -> sqlx::Result<bool> {
         .await
 }
 
-async fn sim_users(State(state): State<AppState>) -> ApiResult<Json<Vec<SimUserRow>>> {
+/// Not found unless simulation is on and, outside a sandbox database, the caller is staff.
+async fn may_view_as(state: &AppState, staff: &ApiResult<AdminUser>) -> ApiResult<()> {
     if !state.config.simulation {
         return Err(ApiError::NotFound);
     }
+    if staff.is_err() && ensure_sandbox(&state.db).await.is_err() {
+        return Err(ApiError::NotFound);
+    }
+    Ok(())
+}
+
+async fn sim_users(
+    State(state): State<AppState>,
+    staff: ApiResult<AdminUser>,
+) -> ApiResult<Json<Vec<SimUserRow>>> {
+    may_view_as(&state, &staff).await?;
     if !generated(&state.db).await? {
         return Ok(Json(vec![]));
     }
@@ -2102,11 +2173,13 @@ async fn sim_users(State(state): State<AppState>) -> ApiResult<Json<Vec<SimUserR
 
 async fn sim_login(
     State(state): State<AppState>,
+    staff: ApiResult<AdminUser>,
     headers: HeaderMap,
     jar: CookieJar,
     Path(id): Path<Uuid>,
 ) -> ApiResult<(StatusCode, CookieJar)> {
-    if !state.config.simulation || !generated(&state.db).await? {
+    may_view_as(&state, &staff).await?;
+    if !generated(&state.db).await? {
         return Err(ApiError::NotFound);
     }
     // The simulation's own users only: its makers and creatives are known by their names, so

@@ -272,7 +272,7 @@ async fn main() -> anyhow::Result<()> {
                 SimulateCommand::Pulse => {
                     let mut rng = slop_api::sim::Rng::new(rand::random());
                     loop {
-                        match slop_api::sim::pulse_tick(&db, &mut rng).await {
+                        match slop_api::sim::pulse_tick(&db, &config, &mut rng).await {
                             Ok(live) => tracing::info!(
                                 players = live.values().sum::<i64>(),
                                 apps = live.len(),
@@ -544,10 +544,10 @@ async fn serve() -> anyhow::Result<()> {
     }
 
     if config.simulation {
-        let name = slop_api::sim::ensure_sandbox(&db)
+        let name = slop_api::sim::ensure_allowed(&db, &config)
             .await
-            .context("SLOP_SIMULATION is only allowed on a sandbox database")?;
-        tracing::warn!(database = %name, "simulation sandbox: anyone can view as a simulated user");
+            .context("SLOP_SIMULATION is only allowed on a sandbox database or a test site")?;
+        tracing::warn!(database = %name, "simulated store on: staff can view as a simulated user");
     }
     // Simulated People payments only on the sandbox or a plain-http development server.
     if config.payments.simulated && config.payments.stripe.is_none() && !config.simulation {
@@ -604,13 +604,11 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(slop_api::push::run(state.clone()));
     tokio::spawn(slop_api::donations::run(state.clone()));
     tokio::spawn(slop_api::teams::run(state.clone()));
-    // The sandbox's repositories are invented, so checking them would freeze every app.
-    if !state.config.simulation {
-        tokio::spawn(slop_api::frozen::run(state.clone()));
-        // Results on GitHub (commit_status.rs): only where the owner switched them on.
-        if slop_api::commit_status::available(&state.config) {
-            tokio::spawn(slop_api::commit_status::run(state.clone()));
-        }
+    // Repositories that went away; it leaves the simulated store's invented ones alone.
+    tokio::spawn(slop_api::frozen::run(state.clone()));
+    // Results on GitHub (commit_status.rs): only where the owner switched them on.
+    if slop_api::commit_status::available(&state.config) {
+        tokio::spawn(slop_api::commit_status::run(state.clone()));
     }
     let app = router(state)?;
     let listener = tokio::net::TcpListener::bind(bind)

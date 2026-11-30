@@ -350,7 +350,7 @@ test.describe("the simulation sandbox", () => {
   test("is announced everywhere, with a way to view as a simulated user", async ({ page }) => {
     await fake(page, "GET", "/v1/server", { status: 200, body: { scanning: false, maker_signatures_required: false, simulation: true } });
     await page.goto("/bounties");
-    const banner = page.getByRole("note").filter({ hasText: "Simulation sandbox." });
+    const banner = page.getByRole("note").filter({ hasText: "Simulated store." });
     await expect(banner).toContainText("Every app, player and vote here is made up");
     await expect(banner.getByRole("link", { name: "View as a simulated user" })).toHaveAttribute("href", "/sim");
   });
@@ -358,7 +358,7 @@ test.describe("the simulation sandbox", () => {
   test("a real server has no banner", async ({ page }) => {
     await page.goto("/bounties");
     await expect(page.getByRole("link", { name: "STORE", exact: true })).toBeVisible();
-    await expect(page.getByText("Simulation sandbox.")).toHaveCount(0);
+    await expect(page.getByText("Simulated store.")).toHaveCount(0);
   });
 });
 

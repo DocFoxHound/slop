@@ -31,13 +31,13 @@ test("the page isn't there unless the server is a simulation sandbox", async ({ 
   await expect(page.getByText("Page not found.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "View as a simulated user" })).toHaveCount(0);
   // Nor is the banner that points to it.
-  await expect(page.getByText("Simulation sandbox.")).toHaveCount(0);
+  await expect(page.getByText("Simulated store.")).toHaveCount(0);
 });
 
 test("on the sandbox: every page says so; filter the simulated users and view as one", async ({ page }) => {
   const logins = await sandbox(page);
   await page.goto("/");
-  const banner = page.getByRole("note").filter({ hasText: "Simulation sandbox." });
+  const banner = page.getByRole("note").filter({ hasText: "Simulated store." });
   await expect(banner).toBeVisible();
   await banner.getByRole("link", { name: "View as a simulated user" }).click();
   await expect(page.getByRole("heading", { name: "View as a simulated user", level: 1 })).toBeVisible();
