@@ -51,6 +51,10 @@ pub use tree::scan_dir;
 pub const MAX_TEXT_FILE: u64 = 2 * 1024 * 1024;
 /// Stop reading after this much text, so one huge repository can't take the server's time.
 pub const MAX_TEXT_TOTAL: u64 = 256 * 1024 * 1024;
+/// Stop after this many files (`truncated`): a small archive can hold millions of empty ones,
+/// each costing time to walk though none is read (pentest, 2026-11-30). Far more than any real
+/// project has.
+pub const MAX_ENTRIES: u64 = 500_000;
 /// Packages kept from the lockfiles.
 pub const MAX_PACKAGES: usize = 5000;
 /// Places kept per pattern found.
@@ -391,7 +395,7 @@ pub fn scan_archive(
 }
 
 /// Reads a repository's files, in order. Stops at the first error, and after
-/// [`MAX_TEXT_TOTAL`] of text (`truncated`).
+/// [`MAX_TEXT_TOTAL`] of text or [`MAX_ENTRIES`] files (`truncated`).
 pub fn scan_entries<R: Read>(
     entries: impl IntoIterator<Item = anyhow::Result<Entry<R>>>,
 ) -> anyhow::Result<RawScan> {
@@ -420,6 +424,10 @@ pub fn scan_entries<R: Read>(
             size,
             mut reader,
         } = entry?;
+        if raw.files >= MAX_ENTRIES {
+            raw.truncated = true;
+            break;
+        }
         raw.files += 1;
         if path.split('/').any(|part| SKIP_DIRS.contains(&part)) {
             continue;
@@ -1149,6 +1157,20 @@ mod tests {
             "// eval(\n".repeat(MAX_TEXT_FILE as usize / 9 + 1),
         ));
         out
+    }
+
+    #[test]
+    fn millions_of_empty_files_stop_at_max_entries() {
+        let entries = (0..MAX_ENTRIES + 10).map(|i| {
+            Ok(Entry {
+                path: format!("d/f{i}"),
+                size: 0,
+                reader: std::io::empty(),
+            })
+        });
+        let raw = scan_entries(entries).unwrap();
+        assert!(raw.truncated);
+        assert_eq!(raw.files, MAX_ENTRIES);
     }
 
     /// The sample as a host's archive: Git's order, by path.
