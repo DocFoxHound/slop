@@ -109,9 +109,13 @@ smaller simulation on every test run and checks the guarantees below.
 | `people.hidden_reviews_counted` | Creatives whose rating counts a removed review | 0 |
 | `people.since_new_work_moved_right_way` | "Since the new work" moved the way the hired work moved quality, compared with the votes before | Most of `hired_updates_checked` |
 
-## The sandbox site
+## On the test site
 
-`slop-sim.service` runs the API on the `slop_sim` database with `SLOP_SIMULATION=true`. The site
-shows a "Simulation sandbox" banner and offers `/sim`, where anyone can **view as** a simulated
-user to see their For you feed. The server refuses `SLOP_SIMULATION` on any database not named
-`…_sim`, so this can't be switched on in production by mistake.
+The test site's own database holds a generated store beside its real test data
+(`deploy/simulated-store.sh`, deploy/README.md "The simulated store"). With `SLOP_SIMULATION=true`
+the site shows a "Simulated store" banner and offers `/sim`, where signed-in staff can **view as**
+a simulated user to see their For you feed (on a sandbox database, anyone can). The pulse
+(`slop-sim-pulse.service`) keeps the simulated apps' "playing now" alive. Only the simulation's
+own apps and accounts (`Sim …` names without a sign-in identity) are touched. The server
+refuses `SLOP_SIMULATION` unless the database is a sandbox (`…_sim`) or the site is a test site
+(localhost, `*.sslip.io`), so it can't be switched on in production by mistake.

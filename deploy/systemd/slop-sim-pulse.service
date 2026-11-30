@@ -1,10 +1,10 @@
 [Unit]
-Description=SLAPorSLOP simulation sandbox: keeps simulated "playing now" alive
-After=slop-sim.service
-Wants=slop-sim.service
+Description=SLAPorSLOP test site: keeps the simulated store's "playing now" alive
+After=slop-api.service
+Wants=slop-api.service
 
 [Service]
-EnvironmentFile=%h/.config/slop/slop-sim.env
+EnvironmentFile=%h/.config/slop/slop.env
 ExecStart=%h/slop-deploy/current/slop-api simulate pulse
 Restart=on-failure
 RestartSec=30

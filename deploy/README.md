@@ -98,7 +98,7 @@ it doesn't exist yet, with no reviewers, and that first run would ship without a
 | `slop-pg.service` | Production Postgres in podman (`~/.config/containers/systemd/slop-pg.container`, `127.0.0.1:5433`); data in the `slop-pg-data` volume. The `slop_prod` database and role, and `slop_sim`. Its superuser `slop` has a random password (`~/.config/slop/pg-superuser`); maintenance uses it through `podman exec` |
 | `slop-pg-dev.service` | Development and test Postgres (`slop-pg-dev.container`, `127.0.0.1:5434`, user `slop:slop`); tests create their throwaway databases here, never in the production cluster. Install: copy `deploy/systemd/slop-pg-dev.container` to `~/.config/containers/systemd/` and `systemctl --user daemon-reload && systemctl --user start slop-pg-dev` |
 | `slop-api.service` | The API, the website (`SLOP_WEB_DIR`) and the release fetcher, on `127.0.0.1:8090` |
-| `slop-sim.service`, `slop-sim-pulse.service` | The simulation sandbox (`docs/SIMULATION.md`): the same build on the `slop_sim` database at `sim.188-68-41-241.sslip.io` (`127.0.0.1:8092`), and its simulated live players. Settings in `~/.config/slop/slop-sim.env`. Restarted with each deploy |
+| `slop-sim-pulse.service` | The simulated store's live players (below, "The simulated store"), refreshed every minute. Restarted with each deploy |
 | `slop-backup.timer` → `slop-backup.service` | Every night at 03:30 UTC, `slop-backup`: the `slop_prod` database, roles and `~/.config/slop` into `~/slop-backups` (below) |
 | `slop-restore-check.timer` → `slop-restore-check.service` | Every Sunday, restores the newest backup into a scratch database and compares it with the live one |
 | `slop-scan-update.timer` → `slop-scan-update.service` | Every six hours, fresh ClamAV signatures and YARA-Forge rules for the release scanner (below), in the `slop-scan-db` volume |
@@ -662,6 +662,27 @@ service to offer its users the source of the version they use. The website's **S
 `~/.config/slop/slop.env` to the public repository (`https://…`, no trailing slash). The deploy
 builds with `SLOP_COMMIT`, so the page then links the exact commit running.
 
+## The simulated store
+
+The test site holds a made-up store beside its real test data: about 400 apps by "Sim maker"
+accounts, 1,500 players with their libraries, votes and reviews, People jobs, reports and
+donations (`docs/SIMULATION.md`). It's test data like the rest of the test site's database and
+never goes to production: `SLOP_SIMULATION` is refused on any server that isn't a test site
+(localhost, `*.sslip.io`), and production's database is its own.
+
+- **Making it:** `deploy/simulated-store.sh [--apps N] [--users N] [--days N] [--seed N]`
+  backs the database up, generates the store in a scratch `slop_seed_sim` database (the
+  generator wipes where it runs) and copies it in, in one transaction. It refuses a database
+  that already has one: to make a new one, restore the backup it took first.
+- **On the site** (`SLOP_SIMULATION=true` in `slop.env`): a banner on every page, and for signed-in
+  staff, "view as a simulated user" (`/sim`). The repository check skips the simulated apps,
+  whose repositories are invented.
+- **Live players:** `slop-sim-pulse.service` replaces the simulated players every minute; real
+  players' sessions are left alone.
+
+Until 2026-11-30 the simulation had a site of its own, `sim.188-68-41-241.sslip.io`, on a
+`slop_sim` database (backed up in `~/slop-backups/before-sim-merge-2026-11-30/`).
+
 ## Setting it up again
 
 ```sh
@@ -670,15 +691,12 @@ mkdir -p ~/.config/systemd/user/slop-deploy.service.d   # the test server only; 
 cp deploy/systemd/slop-deploy-test-server.conf ~/.config/systemd/user/slop-deploy.service.d/test-server.conf
 systemctl --user daemon-reload
 install -m 755 deploy/update.sh ~/slop-deploy/bin/update.sh
-# The simulation sandbox's password, which slop.caddyfile imports (not in the repository):
-printf 'basic_auth {\n\tslop %s\n}\n' "$(caddy hash-password)" > /etc/caddy/slop-sim-auth.caddy
 cp deploy/slop.caddyfile /etc/caddy/Caddyfile.d/ && caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 systemctl --user enable --now slop-api.service slop-deploy.timer
 # The release scanner: see "Release scanner" above
-# Optional: the simulation sandbox (docs/SIMULATION.md)
-podman exec slop-pg psql -U slop -c 'create database slop_sim'
-systemctl --user enable --now slop-sim.service slop-sim-pulse.service
-slop-api simulate generate   # with DATABASE_URL pointing at slop_sim
+# Optional: the simulated store beside the test data (see "The simulated store")
+deploy/simulated-store.sh && echo SLOP_SIMULATION=true >> ~/.config/slop/slop.env
+systemctl --user restart slop-api.service && systemctl --user enable --now slop-sim-pulse.service
 ```
 
 plus `~/.config/slop/slop.env` (see `.env.example`; make keys with `slop-api keys generate` and

@@ -46,7 +46,7 @@ if [ "$MODE" = scanner ]; then
 else
   SERVICE="${SLOP_DEPLOY_SERVICE:-slop-api.service}"
   HEALTH_URL="${SLOP_DEPLOY_HEALTH_URL:-http://127.0.0.1:8090/healthz}"
-  ALSO_RESTART="${SLOP_DEPLOY_ALSO_RESTART-slop-sim.service slop-sim-pulse.service}"
+  ALSO_RESTART="${SLOP_DEPLOY_ALSO_RESTART-slop-sim-pulse.service}"
   DESKTOP="${SLOP_DEPLOY_DESKTOP-linux}"
 fi
 PG_CONTAINER="${SLOP_DEPLOY_PG_CONTAINER:-slop-pg}"

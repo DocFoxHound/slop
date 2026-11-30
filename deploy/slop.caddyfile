@@ -9,16 +9,6 @@ slop.188-68-41-241.sslip.io {
 	reverse_proxy 127.0.0.1:8090
 }
 
-# The simulation sandbox (docs/SIMULATION.md): made-up apps, players and votes.
-# Behind a password: anyone who reaches it can sign in as any made-up account, and it fetches
-# repositories with the server's GitHub token (pentest, 2026-11-30). The password's hash is in
-# /etc/caddy/slop-sim-auth.caddy, on the server only (deploy/README.md shows how to make it).
-sim.188-68-41-241.sslip.io {
-	import /etc/caddy/slop-sim-auth.caddy
-	encode zstd gzip
-	reverse_proxy 127.0.0.1:8092
-}
-
 # Browser demos of new games (demos.rs): a separate origin, so a game's code never runs where
 # SLAPorSLOP's sign-in cookies are. The API serves only demos here. Needs SLOP_PLAY_URL in slop.env.
 play.188-68-41-241.sslip.io {
