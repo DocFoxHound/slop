@@ -351,7 +351,7 @@ test.describe("the simulation sandbox", () => {
     await fake(page, "GET", "/v1/server", { status: 200, body: { scanning: false, maker_signatures_required: false, simulation: true } });
     await page.goto("/bounties");
     const banner = page.getByRole("note").filter({ hasText: "Simulated store." });
-    await expect(banner).toContainText("Every app, player and vote here is made up");
+    await expect(banner).toContainText('Apps by "Sim maker" accounts, and their players and votes, are made up');
     await expect(banner.getByRole("link", { name: "View as a simulated user" })).toHaveAttribute("href", "/sim");
   });
 
