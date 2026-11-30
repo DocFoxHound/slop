@@ -670,6 +670,8 @@ mkdir -p ~/.config/systemd/user/slop-deploy.service.d   # the test server only; 
 cp deploy/systemd/slop-deploy-test-server.conf ~/.config/systemd/user/slop-deploy.service.d/test-server.conf
 systemctl --user daemon-reload
 install -m 755 deploy/update.sh ~/slop-deploy/bin/update.sh
+# The simulation sandbox's password, which slop.caddyfile imports (not in the repository):
+printf 'basic_auth {\n\tslop %s\n}\n' "$(caddy hash-password)" > /etc/caddy/slop-sim-auth.caddy
 cp deploy/slop.caddyfile /etc/caddy/Caddyfile.d/ && caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 systemctl --user enable --now slop-api.service slop-deploy.timer
 # The release scanner: see "Release scanner" above
