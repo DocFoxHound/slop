@@ -305,6 +305,11 @@ def asar(path, dest):
 # ---- PyInstaller bundles ---------------------------------------------------------------------------
 
 MEI = b"MEI\x0c\x0b\x0a\x0b\x0e"
+# A bundle's members are unpacked in memory, so no member past this, and no more of a bundle than
+# MAX_BUNDLE: zlib turns a few kilobytes into gigabytes, which would kill the scanner (pentest,
+# 2026-11-30). A member that inflates past the size its table gives is skipped.
+MAX_BUNDLE_MEMBER = 512 * 1024**2
+MAX_BUNDLE = 2 * 1024**3
 
 
 def pyinstaller_cookie(path, size):
@@ -329,21 +334,28 @@ def pyinstaller(path, dest, cookie):
         f.seek(start + toc)
         table = f.read(toc_len)
         pos = 0
+        written = 0
         while pos + 18 <= len(table):
             entry_size, entry_pos, packed, unpacked, compressed, _kind = struct.unpack("!iIIIBc", table[pos:pos + 18])
             if entry_size < 18:
                 return Failed("a PyInstaller bundle we couldn't read")
             name = table[pos + 18:pos + entry_size].split(b"\x00", 1)[0].decode("utf-8", "replace")
             pos += entry_size
-            if packed > MAX_MEMBER or unpacked > MAX_MEMBER:
+            if packed > MAX_BUNDLE_MEMBER or unpacked > MAX_BUNDLE_MEMBER:
                 continue
             f.seek(start + entry_pos)
             data = f.read(packed)
             if compressed:
+                inflate = zlib.decompressobj()
                 try:
-                    data = zlib.decompress(data)
+                    data = inflate.decompress(data, unpacked + 1)
                 except zlib.error:
                     continue
+                if len(data) > unpacked or inflate.unconsumed_tail:
+                    continue
+            written += len(data)
+            if written > MAX_BUNDLE:
+                return Failed("a PyInstaller bundle too large to unpack")
             write_member(dest, name or "member", data)
     return Opened()
 

@@ -29,6 +29,7 @@ Usage: slop-scan <path> [name], or slop-scan - <name> with the file on stdin;
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -114,6 +115,7 @@ class Unpacker:
             if not os.path.isdir(dest) or not os.listdir(dest):
                 shutil.rmtree(dest, ignore_errors=True)
                 return False
+        drop_special(dest)
         total, count = size_of(dest)
         if self.total + total > MAX_UNPACKED or self.count + count > MAX_FILES:
             shutil.rmtree(dest, ignore_errors=True)
@@ -159,13 +161,31 @@ class Unpacker:
                         return
 
 
+def drop_special(folder):
+    """Removes what unpacking made that isn't a file, a folder or a link (named pipes, devices,
+    sockets): there's nothing in them to scan, and reading a named pipe waits forever, which held
+    a scan slot until the run timed out (pentest, 2026-11-30)."""
+    for root, dirs, files in os.walk(folder):
+        for f in files + dirs:
+            p = os.path.join(root, f)
+            try:
+                mode = os.lstat(p).st_mode
+            except OSError:
+                continue
+            if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+
+
 def executables(folder, limit=8):
     """The biggest programs (Windows PE or Linux ELF) in the folder."""
     found = []
     for root, _, files in os.walk(folder):
         for f in files:
             p = os.path.join(root, f)
-            if os.path.islink(p):
+            if os.path.islink(p) or not os.path.isfile(p):
                 continue
             try:
                 with open(p, "rb") as fh:
