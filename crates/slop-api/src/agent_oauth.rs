@@ -153,7 +153,15 @@ pub fn unauthorized(state: &AppState, mcp_path: &str, had_token: bool) -> Respon
 /// The canonical form of a `resource` the tokens may be for: one of SLAPorSLOP's MCP addresses, or
 /// the site itself (what the root metadata names). `None` for anything else.
 fn canonical_resource(state: &AppState, resource: &str) -> Option<String> {
+    // As long as a redirect URI may be (check_return), and only web addresses: before url 2.5.9,
+    // origin() recursed once per nested `blob:` and a long enough chain crashed the whole API.
+    if resource.len() > 2000 {
+        return None;
+    }
     let url = Url::parse(resource).ok()?;
+    if !matches!(url.scheme(), "https" | "http") {
+        return None;
+    }
     if url.fragment().is_some() || url.query().is_some() {
         return None;
     }

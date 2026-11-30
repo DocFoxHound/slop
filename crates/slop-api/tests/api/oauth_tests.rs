@@ -628,11 +628,16 @@ async fn the_resource_must_be_slaporslops_mcp_address(db: PgPool) {
     let (_, maker) = app.user("Mia Maker", "US").await;
     let client_id = register(&app, &[LOOPBACK]).await;
     let v = verifier();
+    // Nested blob: addresses made url 2.5.8's origin() recurse until the API crashed (pentest,
+    // 2026-11-30); a resource is refused long before that.
+    let nested = format!("{}http://localhost:8080/mcp", "blob:".repeat(9000));
     for bad in [
         "https://other.example/mcp",
         "http://localhost:8080/v1/admin/mcp",
         "http://localhost:8080/mcp#x",
         "not a url",
+        "blob:http://localhost:8080/mcp",
+        &nested,
     ] {
         let res = app
             .send(req(
@@ -641,7 +646,11 @@ async fn the_resource_must_be_slaporslops_mcp_address(db: PgPool) {
             ))
             .await;
         let to = location(&res);
-        assert!(to.starts_with(LOOPBACK), "{bad}: {to}");
+        assert!(
+            to.starts_with(LOOPBACK),
+            "{}: {to}",
+            &bad[..bad.len().min(60)]
+        );
         assert_eq!(query_param(&to, "error"), "invalid_target");
     }
     // Either MCP address (or the site, as the root metadata names) is fine.
