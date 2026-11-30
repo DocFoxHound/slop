@@ -3387,6 +3387,16 @@ async fn the_server_checks_its_settings_and_starts_its_jobs(db: PgPool) {
         "repo_url = 'https://github.com/octo/game'",
     )
     .await;
+    // A simulated app (a "Sim …" maker without a sign-in identity), whose repository is invented.
+    let (sim_maker, _) = app.user("Sim maker 1", "US").await;
+    listed_with(
+        &app,
+        sim_maker,
+        "invented",
+        "released",
+        "repo_url = 'https://github.com/sim/invented'",
+    )
+    .await;
     let (admin_id, _) = make_admin(&app, "Olive Owner").await;
     let base = [
         ("DATABASE_URL", url.as_str()),
@@ -3411,8 +3421,8 @@ async fn the_server_checks_its_settings_and_starts_its_jobs(db: PgPool) {
         "{refused}"
     );
 
-    // The sandbox (this test database is one): simulated payments, and no repository checks,
-    // since its repositories are invented.
+    // The sandbox (this test database is one): simulated payments, and repository checks for
+    // the real apps only, since the simulated ones' repositories are invented.
     let sim = serve_until_listening(&with(&[
         ("SLOP_SIMULATION", "true"),
         ("SLOP_SECURITY_CONTACT", " https://slop.example/security "),
@@ -3447,15 +3457,28 @@ async fn the_server_checks_its_settings_and_starts_its_jobs(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(source["url"], "https://github.com/slop/slop");
-    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-    assert!(
-        !repo_checked(&app.db).await,
-        "no repository checks in the sandbox"
-    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !repo_checked(&app.db).await {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the real app's repository is checked"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    let invented: bool =
+        sqlx::query_scalar("select repo_checked_at is not null from apps where slug = 'invented'")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert!(!invented, "the simulated app's invented repository is left alone");
     let log = sim.log();
-    assert!(log.contains("simulation sandbox"), "{log}");
+    assert!(log.contains("simulated store on"), "{log}");
     assert!(!log.contains("People payments are off"), "{log}");
     drop(sim);
+    sqlx::query("update apps set repo_checked_at = null")
+        .execute(&app.db)
+        .await
+        .unwrap();
 
     // A public site: the proxy warning, repository checks, and each setting as read.
     let live = serve_until_listening(&with(&[
