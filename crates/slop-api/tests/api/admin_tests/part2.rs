@@ -3470,7 +3470,10 @@ async fn the_server_checks_its_settings_and_starts_its_jobs(db: PgPool) {
             .fetch_one(&app.db)
             .await
             .unwrap();
-    assert!(!invented, "the simulated app's invented repository is left alone");
+    assert!(
+        !invented,
+        "the simulated app's invented repository is left alone"
+    );
     let log = sim.log();
     assert!(log.contains("simulated store on"), "{log}");
     assert!(!log.contains("People payments are off"), "{log}");
