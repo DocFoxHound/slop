@@ -130,7 +130,6 @@ test("a threat report closed with no action, passed on to the police; the report
   await expect(passed).toBeVisible();
   await passed.fill("West Yorkshire Police, ref 13/123456/26");
   const none = card.getByRole("button", { name: "No action" });
-  await expect(none).toBeDisabled();
   await card.getByRole("textbox", { name: "What the reporter is told" }).fill("The page quotes a game's dialogue; we passed your report to the police too.");
   await none.click();
   await expect(card).toHaveCount(0);
@@ -145,6 +144,31 @@ test("a threat report closed with no action, passed on to the police; the report
   const mine = reporter.locator("#reports").getByRole("listitem").filter({ hasText: reference });
   await expect(mine.getByText("NO ACTION")).toBeVisible();
   await expect(mine.getByText(/we passed your report to the police too/)).toBeVisible();
+});
+
+test("a report closed with no action in one click; the reporter is told nothing broke the rules", async ({ browser }) => {
+  const t = tag();
+  const team = `adm-none-${t}`;
+  await newTeam("overdue", team, `Quiet Corner ${t}`);
+  const reference = await report("client", "team", team, "scam", "They want money up front.");
+
+  const admin = await newPage(browser);
+  await signIn(admin, "admin");
+  await openItem(admin, "reports", reference);
+  const card = admin.getByRole("listitem").filter({ hasText: reference });
+  admin.once("dialog", (d) => {
+    expect(d.message()).toContain(`Close ${reference} without action?`);
+    void d.accept();
+  });
+  await card.getByRole("button", { name: "No action" }).click();
+  await expect(card).toHaveCount(0);
+
+  const reporter = await newPage(browser);
+  await signIn(reporter, "client");
+  await reporter.goto("/account#reports");
+  const mine = reporter.locator("#reports").getByRole("listitem").filter({ hasText: reference });
+  await expect(mine.getByText("NO ACTION", { exact: true })).toBeVisible();
+  await expect(mine.getByText(/found nothing against SLAPorSLOP's rules/)).toBeVisible();
 });
 
 test("a bounty: its opener can't report it; staff can hide it", async ({ browser }) => {

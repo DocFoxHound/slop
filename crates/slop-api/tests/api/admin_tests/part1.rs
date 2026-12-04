@@ -1740,13 +1740,14 @@ async fn dismissing_a_report_tells_the_reporter_why(db: PgPool) {
         .status(),
         StatusCode::FORBIDDEN
     );
-    for outcome in [String::new(), " ".into(), "x".repeat(2001)] {
-        let res = app
-            .send(dismiss(as_cookie(&support), json!({ "outcome": outcome })))
-            .await;
-        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(body_json(res).await["error"]["field"], "outcome");
-    }
+    let res = app
+        .send(dismiss(
+            as_cookie(&support),
+            json!({ "outcome": "x".repeat(2001) }),
+        ))
+        .await;
+    assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body_json(res).await["error"]["field"], "outcome");
     let res = app
         .send(dismiss(
             as_cookie(&support),
@@ -1819,6 +1820,41 @@ async fn dismissing_a_report_tells_the_reporter_why(db: PgPool) {
     assert_eq!(mail.len(), 1);
     assert_eq!(mail[0].0, "sam@example.com");
     assert!(mail[0].2.contains("What we decided: It runs fine for us"));
+
+    // Nothing written (or only spaces): closed in one step, and the reporter is told nothing
+    // broke the rules.
+    for body in [json!({}), json!({ "outcome": "  " })] {
+        send_report(&app, Some(&rita), report_of("app", "castle", "broken")).await;
+        let third = newest_report(&app).await;
+        let res = app
+            .send(
+                req(Method::POST, format!("/v1/admin/reports/{third}/dismiss"))
+                    .cookie(&support)
+                    .json(body),
+            )
+            .await;
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+        let (status, outcome): (String, String) =
+            sqlx::query_as("select status, outcome from reports where id = $1")
+                .bind(third)
+                .fetch_one(&app.db)
+                .await
+                .unwrap();
+        let no_action =
+            "We looked at it and found nothing against SLAPorSLOP's rules, so we took no action.";
+        assert_eq!(
+            (status.as_str(), outcome.as_str()),
+            ("dismissed", no_action)
+        );
+        let told: String = sqlx::query_scalar(
+            "select body from notifications where user_id = $1 order by created_at desc limit 1",
+        )
+        .bind(rita_id)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+        assert_eq!(told, format!("App: castle: {no_action}"));
+    }
 }
 
 #[sqlx::test(migrator = "slop_api::MIGRATOR")]

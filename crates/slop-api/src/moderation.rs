@@ -2027,11 +2027,17 @@ async fn tell_reporters(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DismissBody {
+    #[serde(default)]
     outcome: String,
     external_reference: Option<String>,
 }
 
-/// Closes a report without action, telling the reporter why.
+/// What the reporter is told when a report is closed without action and nothing else was written.
+pub const NO_ACTION: &str =
+    "We looked at it and found nothing against SLAPorSLOP's rules, so we took no action.";
+
+/// Closes a report without action, telling the reporter why (or, with nothing written, that
+/// nothing broke the rules).
 async fn dismiss(
     State(state): State<AppState>,
     admin: AdminUser,
@@ -2039,7 +2045,10 @@ async fn dismiss(
     Json(b): Json<DismissBody>,
 ) -> ApiResult<axum::http::StatusCode> {
     admin.need(crate::staff::Perm::Moderate)?;
-    let outcome = text("outcome", &b.outcome, 2000, true)?;
+    let outcome = match text("outcome", &b.outcome, 2000, false)? {
+        written if written.is_empty() => NO_ACTION.to_string(),
+        written => written,
+    };
     let external = text(
         "external_reference",
         b.external_reference.as_deref().unwrap_or(""),

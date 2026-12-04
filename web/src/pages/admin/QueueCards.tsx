@@ -1489,6 +1489,21 @@ export function ReportCard({
           <button className="btn small" onClick={() => setDeciding(true)}>
             Decide
           </button>
+          <button
+            className="btn small"
+            disabled={busy !== undefined}
+            title="Close the report without action; the reporter is told nothing broke the rules"
+            onClick={() => {
+              if (
+                window.confirm(
+                  `Close ${r.reference} without action? The reporter is told we found nothing against the rules.`,
+                )
+              )
+                void run(r.id, () => api.admin.dismiss(r.id, ""));
+            }}
+          >
+            No action
+          </button>
         </div>
       ) : (
         <form
@@ -1540,6 +1555,7 @@ export function ReportCard({
           <label>
             What the reporter is told
             <textarea
+              placeholder="For No action, leave it empty to say we found nothing against the rules"
               value={outcome}
               rows={2}
               maxLength={2000}
@@ -1569,8 +1585,8 @@ export function ReportCard({
             <button
               type="button"
               className="btn small"
-              disabled={busy !== undefined || !outcome.trim()}
-              title="Close the report without action; the reporter is told what you wrote above"
+              disabled={busy !== undefined}
+              title="Close the report without action; the reporter is told what you wrote above, or that nothing broke the rules"
               onClick={() =>
                 void run(r.id, () =>
                   api.admin.dismiss(r.id, outcome, external || undefined),
