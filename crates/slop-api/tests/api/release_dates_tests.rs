@@ -550,7 +550,24 @@ async fn releasing_soon_is_the_next_14_days_soonest_first(db: PgPool) {
         req(Method::GET, "/v1/apps?sort=releasing_soon&limit=2"),
     )
     .await;
-    assert_eq!(page["apps"][1]["release_date"], day(0));
+    // The first two as above (the adult app, 4 days out, is never one of them). From the 4th of
+    // a month, the month of day 14 is this month and leads, so today isn't always second.
+    let first_two: Vec<&str> = page["apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["slug"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        first_two,
+        in_order(&[
+            "this-month",
+            "today",
+            "in-5-days",
+            "month-of-day-14",
+            "in-14-days"
+        ])[..2]
+    );
     assert_eq!(page["next_offset"], 2);
 
     // Upcoming, by release date: dated ones first, soonest first, then the rest.
