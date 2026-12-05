@@ -2410,10 +2410,15 @@ export interface AdminFoundUser {
   display_name: string;
   handle: string | null;
   created_at: string;
+  /** When one of their apps last had a release published. */
+  last_published_at: string | null;
   suspended: boolean;
   closed: boolean;
   is_admin: boolean;
 }
+
+/** How Accounts lists them: newest or oldest account first, or most recent release first. */
+export type AdminUserSort = "newest" | "oldest" | "published";
 
 export interface AdminUserDetails {
   id: string;
@@ -3916,7 +3921,9 @@ export const api = {
     audit: (q?: string, before?: number) =>
       request<AuditEntry[]>("GET", `/v1/admin/audit${query({ q: q || undefined, before })}`),
     money: () => request<AdminMoney>("GET", "/v1/admin/money"),
-    findUsers: (q: string) => request<AdminFoundUser[]>("GET", `/v1/admin/users${query({ q })}`),
+    /** 50 at a time; without `q`, every account. */
+    findUsers: (q: string, sort: AdminUserSort = "newest", offset = 0) =>
+      request<AdminFoundUser[]>("GET", `/v1/admin/users${query({ q, sort: sort === "newest" ? undefined : sort, offset: offset || undefined })}`),
     /** Looking is written to the audit log. */
     user: (id: string) => request<AdminUserDetails>("GET", `/v1/admin/users/${encodeURIComponent(id)}`),
     decideUser: (id: string, body: { action: "warn" | "suspend_account"; rule: string; facts: string; law?: string }) =>

@@ -168,9 +168,16 @@ async fn status(State(state): State<AppState>, _admin: AdminUser) -> ApiResult<J
 
 #[derive(Deserialize)]
 struct FindQuery {
-    /// Part of a display name or People handle, or an account ID.
-    q: String,
+    /// Part of a display name or People handle, or an account ID. Without it, every account.
+    q: Option<String>,
+    /// `newest` (the default) or `oldest` account first, or `published`: whoever published a
+    /// release most recently first, then accounts that never have.
+    sort: Option<String>,
+    offset: Option<i64>,
 }
+
+/// Accounts per page.
+const FIND_PAGE: i64 = 50;
 
 #[derive(Serialize, sqlx::FromRow)]
 struct Found {
@@ -179,6 +186,9 @@ struct Found {
     handle: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
+    /// When one of their apps last had a release published.
+    #[serde(with = "time::serde::rfc3339::option")]
+    last_published_at: Option<OffsetDateTime>,
     suspended: bool,
     closed: bool,
     is_admin: bool,
@@ -189,9 +199,19 @@ async fn find_users(
     _admin: AdminUser,
     Query(q): Query<FindQuery>,
 ) -> ApiResult<Json<Vec<Found>>> {
-    let text = q.q.trim();
-    if text.is_empty() || text.chars().count() > 100 {
-        return Err(ApiError::invalid("q", "give 1 to 100 characters"));
+    let text = q.q.as_deref().unwrap_or("").trim();
+    if text.chars().count() > 100 {
+        return Err(ApiError::invalid("q", "100 characters at most"));
+    }
+    let order = match q.sort.as_deref().unwrap_or("newest") {
+        "newest" => "u.created_at desc, u.id",
+        "oldest" => "u.created_at, u.id",
+        "published" => "last_published_at desc nulls last, u.created_at desc, u.id",
+        _ => return Err(ApiError::invalid("sort", "newest, oldest or published")),
+    };
+    let offset = q.offset.unwrap_or(0);
+    if !(0..=100_000).contains(&offset) {
+        return Err(ApiError::invalid("offset", "0 to 100000"));
     }
     let id: Option<Uuid> = text.parse().ok();
     let pattern = format!(
@@ -201,15 +221,19 @@ async fn find_users(
             .replace('_', "\\_")
     );
     Ok(Json(
-        sqlx::query_as(
-            "select u.id, u.display_name, c.handle, u.created_at, u.suspended_at is not null as suspended,
-                    u.closed_at is not null as closed, u.is_admin
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "select u.id, u.display_name, c.handle, u.created_at,
+                    (select max(r.published_at) from releases r join apps a on a.id = r.app_id
+                     where a.maker_id = u.id) as last_published_at,
+                    u.suspended_at is not null as suspended, u.closed_at is not null as closed, u.is_admin
              from users u left join creatives c on c.user_id = u.id
-             where u.id = $1 or u.display_name ilike $2 or c.handle ilike $2
-             order by u.created_at desc limit 20",
-        )
+             where $1 = '' or u.id = $2 or u.display_name ilike $3 or c.handle ilike $3
+             order by {order} limit {FIND_PAGE} offset $4"
+        )))
+        .bind(text)
         .bind(id)
         .bind(&pattern)
+        .bind(offset)
         .fetch_all(&state.db)
         .await?,
     ))
@@ -789,11 +813,17 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "find_users",
-        description: "Find accounts by part of a display name or People handle, or by account ID.",
+        description: "List accounts, 50 at a time: newest first, oldest first, or by who published a release most recently. Or find them by part of a display name or People handle, or by account ID.",
         method: Method::GET,
         path: "/v1/admin/users",
-        properties: || json!({ "q": s("Name, handle or ID") }),
-        required: &["q"],
+        properties: || {
+            json!({
+                "q": s("Name, handle or ID (leave out to list every account)"),
+                "sort": { "type": "string", "enum": ["newest", "oldest", "published"], "description": "newest (default) or oldest account first, or published: most recent release first" },
+                "offset": { "type": "integer", "description": "Skip this many, for the next page" },
+            })
+        },
+        required: &[],
     },
     Tool {
         name: "user_details",

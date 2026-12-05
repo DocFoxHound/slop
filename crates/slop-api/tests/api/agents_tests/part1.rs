@@ -1641,16 +1641,23 @@ async fn finding_accounts_matches_names_handles_and_ids_literally(db: PgPool) {
     };
 
     // Bad searches.
-    for q in ["", "%20%20", &"x".repeat(101)] {
-        let res = app.send(find(q)).await;
-        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY, "{q:?}");
+    let res = app.send(find(&"x".repeat(101))).await;
+    assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    for (query, field) in [("sort=alphabetical", "sort"), ("offset=-1", "offset")] {
+        let res = app
+            .send(with_token(
+                req(Method::GET, format!("/v1/admin/users?{query}")),
+                &token,
+            ))
+            .await;
+        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+        assert_eq!(body_json(res).await["error"]["field"], field);
     }
-    assert_eq!(
-        app.send(with_token(req(Method::GET, "/v1/admin/users"), &token))
-            .await
-            .status(),
-        StatusCode::BAD_REQUEST
-    );
+    // No search (or only spaces) lists every account.
+    for list in ["/v1/admin/users", "/v1/admin/users?q=%20%20"] {
+        let all = body_json(app.send(with_token(req(Method::GET, list), &token)).await).await;
+        assert_eq!(names(&all), ["Pat Player", "Olive Owner"], "{list}");
+    }
     assert_eq!(
         app.send(find(&"x".repeat(100))).await.status(),
         StatusCode::OK
@@ -1691,15 +1698,56 @@ async fn finding_accounts_matches_names_handles_and_ids_literally(db: PgPool) {
         ["Under_score"]
     );
 
-    // At most 20, newest first, with what an agent needs to know about each.
-    for i in 1..=22 {
+    // 50 at a time, newest first, with what an agent needs to know about each.
+    for i in 1..=52 {
         app.user(&format!("Clone {i:02}"), "US").await;
     }
     let clones = body_json(app.send(find("clone")).await).await;
     let got = names(&clones);
-    assert_eq!(got.len(), 20);
-    assert_eq!(got[0], "Clone 22");
-    assert_eq!(got[19], "Clone 03");
+    assert_eq!(got.len(), 50);
+    assert_eq!(got[0], "Clone 52");
+    assert_eq!(got[49], "Clone 03");
+    let rest = body_json(app.send(find("clone&offset=50")).await).await;
+    assert_eq!(names(&rest), ["Clone 02", "Clone 01"]);
+    let oldest = body_json(app.send(find("clone&sort=oldest")).await).await;
+    assert_eq!(names(&oldest)[..2], ["Clone 01", "Clone 02"]);
+
+    // By who published most recently; then everyone who never has, newest first.
+    let sort_published = |q: &str| {
+        with_token(
+            req(Method::GET, format!("/v1/admin/users?sort=published{q}")),
+            &token,
+        )
+    };
+    let maker = |name: &'static str, slug: &'static str, days_ago: i32| {
+        let app = &app;
+        async move {
+            let (id, _) = app.user(name, "US").await;
+            listed_with(app, id, slug, "released", "").await;
+            sqlx::query(
+                "insert into releases (id, app_id, version, commit_sha, status, submitted_by, published_at)
+                 select $1, a.id, '1.0.0', repeat('a', 40), 'approved', a.maker_id, now() - make_interval(days => $3)
+                 from apps a where a.slug = $2",
+            )
+            .bind(Uuid::now_v7())
+            .bind(slug)
+            .bind(days_ago)
+            .execute(&app.db)
+            .await
+            .unwrap();
+        }
+    };
+    maker("Early Ella", "early", 30).await;
+    maker("Recent Rob", "recent", 1).await;
+    let published = body_json(app.send(sort_published("")).await).await;
+    assert_eq!(
+        names(&published)[..3],
+        ["Recent Rob", "Early Ella", "Clone 52"]
+    );
+    assert!(published[0]["last_published_at"].is_string());
+    assert!(published[2]["last_published_at"].is_null());
+    let ella = body_json(app.send(sort_published("&q=ella")).await).await;
+    assert_eq!(names(&ella), ["Early Ella"]);
     let (sus, _) = app.user("Suspended Sid", "US").await;
     suspend(&app, &owner, sus).await;
     let (gone, _) = app.user("Closed Cal", "US").await;
@@ -2490,9 +2538,15 @@ async fn the_admin_mcp_endpoint_speaks_json_rpc_to_staff_only(db: PgPool) {
     let text = tool_refused(&app, &token, "user_details", json!({ "id": "x/y" })).await;
     assert!(!text.contains("not_found"), "{text}");
     // The route's own refusal comes back as it was, marked as an error.
-    let text = tool_refused(&app, &token, "find_users", json!({ "q": " " })).await;
+    let text = tool_refused(
+        &app,
+        &token,
+        "find_users",
+        json!({ "sort": "alphabetical" }),
+    )
+    .await;
     let err: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(err["error"]["field"], "q");
+    assert_eq!(err["error"]["field"], "sort");
     // An empty success says so.
     let (maker_id, _) = app.user("Mia Maker", "US").await;
     listed_with(&app, maker_id, "arena", "released", "").await;
@@ -3159,7 +3213,8 @@ async fn agents_moderate_reports_appeals_and_accounts_through_mcp_tools(db: PgPo
     let (troll, troll_cookie) = app.user("Troll Account", "US").await;
 
     // Finding and reading accounts.
-    tool_refused(&app, &read, "find_users", json!({ "q": "" })).await;
+    let everyone = tool_ok(&app, &read, "find_users", json!({})).await;
+    assert_eq!(everyone[0]["id"], troll.to_string(), "newest first");
     let found = tool_ok(&app, &read, "find_users", json!({ "q": "troll" })).await;
     assert_eq!(found[0]["id"], troll.to_string());
     assert!(

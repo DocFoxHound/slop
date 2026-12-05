@@ -472,10 +472,13 @@ async fn staff_find_accounts_by_name_handle_or_id(db: PgPool) {
             .collect()
     };
 
-    for q in ["", "   ", &"x".repeat(101)] {
-        let res = app.send(find(q)).await;
-        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY, "{q:?}");
-        assert_eq!(body_json(res).await["error"]["field"], "q");
+    let res = app.send(find(&"x".repeat(101))).await;
+    assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body_json(res).await["error"]["field"], "q");
+    // Nothing to find: every account.
+    for q in ["", "   "] {
+        let all = body_json(app.send(find(q)).await).await;
+        assert!(ids(all).contains(&artist.to_string()), "{q:?}");
     }
     assert_eq!(
         app.send(find(&"x".repeat(100))).await.status(),

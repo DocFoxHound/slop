@@ -1,36 +1,83 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Finding an account and acting on it (crates/slop-api/src/agent.rs): its apps, reports and
+// Listing accounts (newest, oldest, or by last release published) or finding one, and acting on it (crates/slop-api/src/agent.rs): its apps, reports and
 // decisions, and warning, suspending or reinstating; fixing its profile and
 // teams, and making it staff (ProfileFix.tsx). Opening an account is written to the audit log.
 
 import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { api } from "../../api";
+import { api, ApiError, type AdminFoundUser, type AdminUserSort } from "../../api";
 import { ErrorState, Loading } from "../../components/ui";
 import { formatDate } from "../../format";
 import { useLoad } from "../../hooks";
 import { ProfileFix, StaffControls } from "./ProfileFix";
 import { ActionMessages, ReasonButton, RuleSelect, useAction } from "./shared";
 
+const SORTS: Array<[AdminUserSort, string]> = [
+  ["newest", "Newest accounts"],
+  ["oldest", "Oldest accounts"],
+  ["published", "Last published"],
+];
+const PAGE = 50;
+
 export function UsersTab() {
   const [params, setParams] = useSearchParams();
   const user = params.get("user");
   if (user) return <UserRecord id={user} />;
-  return <FindUsers initial={params.get("q") ?? ""} onSearch={(q) => setParams({ tab: "users", q }, { replace: true })} />;
+  const sort = SORTS.find(([s]) => s === params.get("sort"))?.[0] ?? "newest";
+  const q = params.get("q") ?? "";
+  return (
+    <FindUsers
+      key={`${q}|${sort}`}
+      q={q}
+      sort={sort}
+      onChange={(next) => {
+        const p: Record<string, string> = { tab: "users" };
+        if (next.q) p.q = next.q;
+        if (next.sort !== "newest") p.sort = next.sort;
+        setParams(p, { replace: true });
+      }}
+    />
+  );
 }
 
-function FindUsers({ initial, onSearch }: { initial: string; onSearch: (q: string) => void }) {
-  const [text, setText] = useState(initial);
-  const found = useLoad(() => (initial ? api.admin.findUsers(initial) : Promise.resolve([])), [initial]);
+/** Every account, newest first (or as sorted), or those matching a search; 50 at a time. */
+function FindUsers({
+  q,
+  sort,
+  onChange,
+}: {
+  q: string;
+  sort: AdminUserSort;
+  onChange: (next: { q: string; sort: AdminUserSort }) => void;
+}) {
+  const [text, setText] = useState(q);
+  const [more, setMore] = useState<AdminFoundUser[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<string>();
+  const found = useLoad(() => api.admin.findUsers(q, sort), [q, sort]);
+  const users = [...(found.data ?? []), ...more];
+  const full = found.data !== undefined && (more.length > 0 ? more.length % PAGE === 0 : found.data.length === PAGE);
+  const loadMore = async () => {
+    setLoadingMore(true);
+    setMoreError(undefined);
+    try {
+      const next = await api.admin.findUsers(q, sort, users.length);
+      setMore((m) => [...m, ...next]);
+    } catch (e) {
+      setMoreError(e instanceof ApiError ? e.message : "Couldn't load more accounts. Try again.");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
   return (
     <>
       <form
         className="filters"
         role="search"
-        onSubmit={(e) => {
+        onSubmit={(e: FormEvent) => {
           e.preventDefault();
-          if (text.trim()) onSearch(text.trim());
+          onChange({ q: text.trim(), sort });
         }}
       >
         <label>
@@ -38,11 +85,34 @@ function FindUsers({ initial, onSearch }: { initial: string; onSearch: (q: strin
           <input value={text} placeholder="Name, People handle or account ID" onChange={(e) => setText(e.target.value)} />
         </label>
         <button className="btn small">Search</button>
+        {q && (
+          <button
+            type="button"
+            className="btn small ghost"
+            onClick={() => {
+              setText("");
+              onChange({ q: "", sort });
+            }}
+          >
+            Show all
+          </button>
+        )}
+        <label>
+          Sort{" "}
+          <select value={sort} onChange={(e) => onChange({ q, sort: e.target.value as AdminUserSort })}>
+            {SORTS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
       </form>
       {found.error && <ErrorState error={found.error} onRetry={found.reload} />}
-      {initial && found.data?.length === 0 && <div className="empty-state">No accounts match.</div>}
+      {!found.data && !found.error && <Loading />}
+      {found.data?.length === 0 && <div className="empty-state">{q ? "No accounts match." : "No accounts yet."}</div>}
       <ul className="release-list">
-        {found.data?.map((u) => (
+        {users.map((u) => (
           <li key={u.id} className="panel panel-pad title-row spread">
             <div className="title-row">
               <Link to={`/admin?tab=users&user=${u.id}`}>
@@ -53,10 +123,23 @@ function FindUsers({ initial, onSearch }: { initial: string; onSearch: (q: strin
               {u.suspended && <span className="badge bad">SUSPENDED</span>}
               {u.closed && <span className="badge neutral">CLOSED</span>}
             </div>
-            <span className="muted small">joined {formatDate(u.created_at)}</span>
+            <span className="muted small">
+              joined {formatDate(u.created_at)}
+              {u.last_published_at ? ` · last published ${formatDate(u.last_published_at)}` : " · never published"}
+            </span>
           </li>
         ))}
       </ul>
+      {moreError && (
+        <p className="form-error" role="alert">
+          {moreError}
+        </p>
+      )}
+      {full && (
+        <button className="btn small" disabled={loadingMore} onClick={() => void loadMore()}>
+          {loadingMore ? "Loading…" : "Show more"}
+        </button>
+      )}
     </>
   );
 }

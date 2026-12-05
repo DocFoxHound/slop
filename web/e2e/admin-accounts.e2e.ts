@@ -53,6 +53,31 @@ test("finding accounts by name or People handle, and an account's record", async
   await expect(page.getByRole("button", { name: "Suspend" })).toHaveCount(0);
 });
 
+test("accounts are listed without a search, newest, oldest or by last published", async ({ page }) => {
+  await signIn(page, "admin");
+  await page.goto("/admin?tab=users");
+  const rows = page.getByRole("listitem").filter({ hasText: /joined / });
+  await expect(rows.first()).toBeVisible();
+  const sort = page.getByRole("combobox", { name: "Sort" });
+  await expect(sort).toHaveValue("newest");
+
+  await sort.selectOption("published");
+  await expect(page).toHaveURL(/sort=published/);
+  await expect(rows.first()).toContainText("last published");
+  await sort.selectOption("oldest");
+  await expect(page).toHaveURL(/sort=oldest/);
+  await expect(rows.first()).toBeVisible();
+
+  // A search keeps the sort, and Show all goes back to every account.
+  await page.getByRole("textbox", { name: /Find an account/ }).fill("Bo Builder");
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(page).toHaveURL(/q=Bo(\+|%20)Builder.*sort=oldest|sort=oldest.*q=Bo(\+|%20)Builder/);
+  await expect(rows).toHaveCount(1);
+  await page.getByRole("button", { name: "Show all" }).click();
+  await expect(page).not.toHaveURL(/q=/);
+  await expect(rows.nth(1)).toBeVisible();
+});
+
 test("warning, suspending and reinstating an account", async ({ page }) => {
   await signIn(page, "admin");
   await page.goto(`/admin?tab=users&user=${ids.sam}`);
