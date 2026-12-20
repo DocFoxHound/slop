@@ -361,7 +361,13 @@ Every Slop Build also checks your Windows build with **Microsoft Defender** (tod
 on GitHub's Windows runner), looks for secrets committed to your source with
 [gitleaks](https://github.com/gitleaks/gitleaks), and lists dependencies with known
 vulnerabilities with [OSV-Scanner](https://github.com/google/osv-scanner). Only you and SLAPorSLOP
-staff see the source checks; they never stop a release.
+staff see the source checks. A vulnerable dependency never stops a release; a possible secret is a
+MUST FIX. Slop Build leaves out what gitleaks' catch-all rule finds that is plainly not a secret
+(IDs and names such as `"key": "r2_cinder_butchers"`, word-built test passwords, the examples in
+standards such as RFC 6455's WebSocket key). If it still flags something that isn't a secret, add
+the line SLAPorSLOP's fix gives you (like `data/items.json:generic-api-key:12`) to a
+`.gitleaksignore` at your repository's root, or end that line with a `gitleaks:allow` comment, and
+send a new version; or ask SLAPorSLOP staff to allow publishing that release.
 
 **Project types.** The **Add to my repository** button picks one by looking at your repository.
 

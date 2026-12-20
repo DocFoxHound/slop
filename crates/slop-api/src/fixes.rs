@@ -517,19 +517,27 @@ pub fn from_checks(scan: &Value, build: &Value, app_type: AppType) -> Vec<Fix> {
     // Secrets first: they're already public.
     for s in hits(&build["secrets"]) {
         let file = s["file"].as_str().unwrap_or("?");
+        let rule = s["rule"].as_str().unwrap_or("secret");
         let line = s["line"]
             .as_u64()
             .map(|l| format!(":{l}"))
             .unwrap_or_default();
+        // gitleaks' fingerprint for it: Slop Build skips the lines a .gitleaksignore lists.
+        let not_a_secret = match s["line"].as_u64() {
+            Some(l) => format!(
+                "If it isn't a secret (an ID, a name in code, a test value or an example from a standard), add the line `{file}:{rule}:{l}` to a file named .gitleaksignore at the repository's root (or end that line of {file} with a `gitleaks:allow` comment, where the file allows comments) and send a new version; or ask SLAPorSLOP staff, who can allow publishing this one."
+            ),
+            None => {
+                "If it isn't a secret, ask SLAPorSLOP staff, who can allow publishing this release."
+                    .into()
+            }
+        };
         fix(
             "secret".into(),
             "must",
+            format!("A possible secret ({rule}) is in {file}{line}."),
             format!(
-                "A possible secret ({}) is in {file}{line}.",
-                s["rule"].as_str().unwrap_or("secret")
-            ),
-            format!(
-                "If it's a real key, password or token: revoke it with whoever issued it first (it's in the repository's history, so removing the line isn't enough), then remove it from {file} and read it from an environment variable or a file outside the repository. If it isn't a secret, leave it: nothing needs changing."
+                "If it's a real key, password or token: revoke it with whoever issued it first (it's in the repository's history, so removing the line isn't enough), then remove it from {file} and read it from an environment variable or a file outside the repository. {not_a_secret}"
             ),
             None,
         );
@@ -752,6 +760,11 @@ mod tests {
             .unwrap();
         assert_eq!(online.severity, "must");
         assert!(fixes[0].problem.contains(".env:3"));
+        assert!(
+            fixes[0]
+                .instruction
+                .contains("`.env:aws-access-token:3` to a file named .gitleaksignore")
+        );
         assert!(fixes[1].instruction.contains("spdx.org/licenses/MIT.html"));
         assert!(fixes[3].problem.contains("src/shop.rs:12"));
         let saves = fixes.iter().find(|f| f.kind == "saves").unwrap();

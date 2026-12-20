@@ -1304,23 +1304,51 @@ jobs:
             || { echo "::warning::SLAPorSLOP's source check couldn't run here; SLAPorSLOP reads the repository itself."; rm -f "$RUNNER_TEMP/source-scan.json"; }
 
       # Leaked keys and tokens (gitleaks), and dependencies with known vulnerabilities (OSV).
-      # Findings go to SLAPorSLOP for the maker and the reviewer; secrets' values are never sent.
+      # Findings go to SLAPorSLOP for the maker and the reviewer; secrets' values are never sent:
+      # gitleaks' report (with them) stays in this run's temporary folder and is never uploaded.
+      # It runs from the repository's root, so a .gitleaksignore there (lines like
+      # `data/items.json:generic-api-key:12`) and `gitleaks:allow` comments are honoured.
       - name: Secrets and dependencies
         run: |
           mkdir -p slop-checks
-          docker run --rm -v "$PWD:/src:ro" -v "$PWD/slop-checks:/out" ghcr.io/gitleaks/gitleaks:v8.30.1 \
-            dir /src --no-banner --redact --exit-code 0 --report-format json --report-path /out/gitleaks.json || true
+          docker run --rm -w /src -v "$PWD:/src:ro" -v "$RUNNER_TEMP:/out" ghcr.io/gitleaks/gitleaks:v8.30.1 \
+            dir . --no-banner --exit-code 0 --gitleaks-ignore-path . --report-format json --report-path /out/gitleaks.json || true
           docker run --rm -v "$PWD:/src:ro" -v "$PWD/slop-checks:/out" ghcr.io/google/osv-scanner:v2.7.0 \
             scan source -r /src --format json --output /out/osv.json || true
           python3 - <<'PY' > slop-checks/source.json
-          import json, os
+          import json, os, re
           def load(p):
               try:
                   return json.load(open(p))
               except Exception:
                   return None
-          leaks = load("slop-checks/gitleaks.json") or []
-          secrets = [{"file": l.get("File", "").removeprefix("/src/"), "line": l.get("StartLine"), "rule": l.get("RuleID")} for l in leaks][:100]
+          # gitleaks' catch-all rule (generic-api-key) fires on any `key`, `token` or `password`
+          # followed by a value, so it also finds IDs (`"key": "r2_cinder_butchers"`), code
+          # (`token=token, raw_length=A.SIGNED_IN_BODY`), word-built test passwords and examples
+          # copied from standards. Those are left out; every specific rule (Stripe, AWS, GitHub...)
+          # is kept whatever its value.
+          PUBLIC_EXAMPLES = {
+              "dGhlIHNhbXBsZSBub25jZQ==",                  # RFC 6455's sample WebSocket key
+              "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",              # ...and its accept value
+              "QWxhZGRpbjpvcGVuIHNlc2FtZQ==",              # RFC 7617's Aladdin:open sesame
+              "AKIAIOSFODNN7EXAMPLE",                      # AWS's documentation keys
+              "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+          }
+          def wordlike(value):
+              # Only words, short numbers and short bits joined by _ - . = : / (names, IDs, code).
+              # Random keys have long runs mixing letters and digits, or 15+ letters in a row.
+              parts = [p for p in re.split(r"[_\-.=:/ ]+", value) if p]
+              return bool(parts) and all(
+                  (p.isalpha() and len(p) <= 14) or (p.isdigit() and len(p) <= 4) or len(p) <= 3
+                  for p in parts)
+          def real(l):
+              secret = (l.get("Secret") or "").strip("'\"")
+              if secret in PUBLIC_EXAMPLES:
+                  return False
+              return l.get("RuleID") != "generic-api-key" or not wordlike(secret)
+          report = os.path.join(os.environ["RUNNER_TEMP"], "gitleaks.json")
+          leaks = [l for l in load(report) or [] if real(l)]
+          secrets = [{"file": l.get("File", "").removeprefix("./"), "line": l.get("StartLine"), "rule": l.get("RuleID")} for l in leaks][:100]
           osv = load("slop-checks/osv.json") or {}
           vulns = []
           for r in osv.get("results", []):
@@ -1331,7 +1359,7 @@ jobs:
                                     "id": v.get("id"), "summary": (v.get("summary") or "")[:200]})
           print(json.dumps({"secrets": secrets, "vulnerabilities": vulns[:200],
                             "tools": {"gitleaks": "8.30.1", "osv-scanner": "2.7.0"},
-                            "checked": os.path.exists("slop-checks/gitleaks.json") and os.path.exists("slop-checks/osv.json")}))
+                            "checked": os.path.exists(report) and os.path.exists("slop-checks/osv.json")}))
           PY
           python3 -c "import json; d=json.load(open('slop-checks/source.json')); print(len(d['secrets']), 'possible secrets,', len(d['vulnerabilities']), 'known vulnerabilities')"
           jq -r '.secrets[] | "\(.file):\(.line) (\(.rule))"' slop-checks/source.json | while IFS= read -r f; do
