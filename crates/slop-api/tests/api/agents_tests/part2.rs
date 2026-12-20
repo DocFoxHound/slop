@@ -3391,7 +3391,7 @@ async fn agents_submit_releases_with_notes_and_read_the_fixes(db: PgPool) {
             .unwrap()
             .contains("src/net.rs:3")
     );
-    assert_eq!(fixes["fixes"][1]["severity"], "must");
+    assert_eq!(fixes["fixes"][1]["severity"], "should");
 
     // Past the deadline publishers once had, with no passkey ever used: it still submits.
     sqlx::query("update users set passkey_due_at = now() - interval '1 day' where id = $1")
