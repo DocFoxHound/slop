@@ -361,13 +361,13 @@ Every Slop Build also checks your Windows build with **Microsoft Defender** (tod
 on GitHub's Windows runner), looks for secrets committed to your source with
 [gitleaks](https://github.com/gitleaks/gitleaks), and lists dependencies with known
 vulnerabilities with [OSV-Scanner](https://github.com/google/osv-scanner). Only you and SLAPorSLOP
-staff see the source checks. A vulnerable dependency never stops a release; a possible secret is a
-MUST FIX. Slop Build leaves out what gitleaks' catch-all rule finds that is plainly not a secret
-(IDs and names such as `"key": "r2_cinder_butchers"`, word-built test passwords, the examples in
-standards such as RFC 6455's WebSocket key). If it still flags something that isn't a secret, add
-the line SLAPorSLOP's fix gives you (like `data/items.json:generic-api-key:12`) to a
-`.gitleaksignore` at your repository's root, or end that line with a `gitleaks:allow` comment, and
-send a new version; or ask SLAPorSLOP staff to allow publishing that release.
+staff see the source checks, and they never stop a release: a possible secret is a SHOULD FIX.
+Slop Build leaves out what gitleaks' catch-all rule finds that is plainly not a secret (IDs and
+names such as `"key": "r2_cinder_butchers"`, word-built test passwords, the examples in standards
+such as RFC 6455's WebSocket key). If it still flags something that isn't a secret, nothing needs
+changing; to stop it being flagged again, add the line SLAPorSLOP's fix gives you (like
+`data/items.json:generic-api-key:12`) to a `.gitleaksignore` at your repository's root, or end that
+line with a `gitleaks:allow` comment.
 
 **Project types.** The **Add to my repository** button picks one by looking at your repository.
 
@@ -550,9 +550,9 @@ steps: see [Browser games](#browser-games)):
    **While a release has a MUST FIX, Publish is unavailable for it**, and the panel lists what must
    be fixed, with a link to **To fix**. What the store page decides (going online without saying
    so, "Works in sandbox mode") counts as soon as you change the page: no new release needed. The
-   rest is fixed in the repository and sent as a new version. If you think one is wrong (a
-   "possible secret" that isn't one, say), press **Ask SLAPorSLOP staff** on the release: a person
-   looks at it, and can allow publishing that release anyway (a new version is checked afresh). A
+   rest is fixed in the repository and sent as a new version. If you think one is wrong (code
+   flagged as loading from outside SLAPorSLOP that doesn't, say), press **Ask SLAPorSLOP staff**
+   on the release: a person looks at it, and can allow publishing that release anyway (a new version is checked afresh). A
    SHOULD FIX never stops Publish. Publishing is for you, signed in on the
    website: an AI agent can't publish, so a stolen agent token or a compromised repository can't
    put a build in front of players. Publishing a release also withdraws older releases that were

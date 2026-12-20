@@ -79,7 +79,7 @@ see the releases that need staff:
 - **ready but blocked**, when its maker asked staff about it (`kinds` is `question`, the release's
   status `ready`): its checks found something that must be fixed (`problems` of kind `must_fix`,
   the release's `must_fix`), which stops its maker publishing it, and they think it's a false
-  alarm (a "possible secret" that's a test key or a placeholder, say).
+  alarm (a payment library flagged in code that only mentions one, say).
 
 `detail` is the release (its `files`, with `scan_result`, `scan_detail`, `scan_report.findings`
 and `defender`, and `repo_scan`, the source check), and `detail.hold` is the hold:
@@ -132,8 +132,9 @@ an AI agent can't, so leave a note instead.
 #### Something that must be fixed
 
 A `must_fix` item stops its maker publishing the release. Check the maker's claim against the
-repository at the release's commit: a "possible secret" that's an example value or a public key
-is a false alarm; a real key, a payment library or code loading from the network isn't. If it's
+repository at the release's commit: a word in a comment or a name in code is a false alarm; a
+payment library or code loading from the network isn't. (A possible secret never stops
+publishing: it's a `should`.) If it's
 real, answer saying what to fix (that closes the question). If it's a false alarm, a staff member
 signed in presses **Allow publishing anyway** on the release in the admin queue
 (`POST /v1/admin/releases/{id}/allow-publish`, optional `{"reason"}`: a note for the maker): it's recorded

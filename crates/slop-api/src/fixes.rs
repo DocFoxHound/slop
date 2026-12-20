@@ -514,7 +514,8 @@ pub fn from_checks(scan: &Value, build: &Value, app_type: AppType) -> Vec<Fix> {
             guide_section: guide,
         })
     };
-    // Secrets first: they're already public.
+    // Secrets first: they're already public. A `should`: never stops Publish (owner decision
+    // 2026-12-20), as gitleaks can't tell a key from an ID or a test value.
     for s in hits(&build["secrets"]) {
         let file = s["file"].as_str().unwrap_or("?");
         let rule = s["rule"].as_str().unwrap_or("secret");
@@ -525,16 +526,13 @@ pub fn from_checks(scan: &Value, build: &Value, app_type: AppType) -> Vec<Fix> {
         // gitleaks' fingerprint for it: Slop Build skips the lines a .gitleaksignore lists.
         let not_a_secret = match s["line"].as_u64() {
             Some(l) => format!(
-                "If it isn't a secret (an ID, a name in code, a test value or an example from a standard), add the line `{file}:{rule}:{l}` to a file named .gitleaksignore at the repository's root (or end that line of {file} with a `gitleaks:allow` comment, where the file allows comments) and send a new version; or ask SLAPorSLOP staff, who can allow publishing this one."
+                "If it isn't a secret (an ID, a name in code, a test value or an example from a standard), nothing needs changing; to stop it being flagged again, add the line `{file}:{rule}:{l}` to a file named .gitleaksignore at the repository's root (or end that line of {file} with a `gitleaks:allow` comment, where the file allows comments)."
             ),
-            None => {
-                "If it isn't a secret, ask SLAPorSLOP staff, who can allow publishing this release."
-                    .into()
-            }
+            None => "If it isn't a secret, nothing needs changing.".into(),
         };
         fix(
             "secret".into(),
-            "must",
+            "should",
             format!("A possible secret ({rule}) is in {file}{line}."),
             format!(
                 "If it's a real key, password or token: revoke it with whoever issued it first (it's in the repository's history, so removing the line isn't enough), then remove it from {file} and read it from an environment variable or a file outside the repository. {not_a_secret}"
@@ -760,6 +758,10 @@ mod tests {
             .unwrap();
         assert_eq!(online.severity, "must");
         assert!(fixes[0].problem.contains(".env:3"));
+        assert_eq!(
+            fixes[0].severity, "should",
+            "a possible secret never stops Publish"
+        );
         assert!(
             fixes[0]
                 .instruction
