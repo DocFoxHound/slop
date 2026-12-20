@@ -3001,6 +3001,54 @@ export interface AiConnectRequest {
   expires_at: string;
 }
 
+/** Sign in with SLAPorSLOP for games (crates/slop-api/src/game_signin.rs): a game's settings, on its Manage page. */
+export interface GameSigninSettings {
+  on: boolean;
+  /** The game's ID, for its server and sign-in library. */
+  client_id: string | null;
+  /** The last 4 characters of the secret. */
+  secret_hint: string | null;
+  secret_made_at: string | null;
+  /** Where the browser may come back to. */
+  return_addresses: string[];
+  /** When the game's server last swapped a code. */
+  last_used_at: string | null;
+  /** Players who said yes. */
+  players: number;
+  issuer: string;
+  /** Only in the answer that made it. */
+  secret?: string;
+}
+
+/** Whether a game signs players in, and this player's answer. */
+export interface GameSigninChoice {
+  offered: boolean;
+  answer: "allowed" | "declined" | null;
+}
+
+/** A game the player answered, for the account page. */
+export interface MyGameSignin {
+  slug: string;
+  title: string;
+  allowed: boolean;
+  /** The game still offers sign-in. */
+  offered: boolean;
+  answered_at: string;
+  last_signin_at: string | null;
+}
+
+/** A game asking to sign the player in, from the browser (`request_info`). */
+export interface GameSigninRequest {
+  slug: string;
+  title: string;
+  maker: string;
+  /** loopback: a program on this computer; web: the website redirect_host. */
+  redirect_kind: "loopback" | "web";
+  redirect_host: string | null;
+  answer: "allowed" | "declined" | null;
+  expires_at: string;
+}
+
 export interface AiConnectChoices {
   name: string;
   scope: AgentToken["scope"];
@@ -3136,6 +3184,8 @@ export interface Launched {
   heartbeat_seconds: number;
   /** A browser game: where Play goes now (it may have changed since the page loaded). */
   play_address: string | null;
+  /** The game's one-time sign-in code (the desktop app hands it over as SLOP_SIGNIN_CODE). */
+  signin_code?: string | null;
 }
 
 export interface NewApp {
@@ -4887,6 +4937,21 @@ export const api = {
       body,
     ),
   revokeAgentToken: (id: string) => request<void>("DELETE", `/v1/me/maker-tokens/${encodeURIComponent(id)}`),
+  gameSignin: {
+    settings: (slug: string) => request<GameSigninSettings>("GET", `/v1/apps/${encodeURIComponent(slug)}/game-signin`),
+    turnOn: (slug: string) => request<GameSigninSettings>("POST", `/v1/apps/${encodeURIComponent(slug)}/game-signin`),
+    newSecret: (slug: string) => request<GameSigninSettings>("POST", `/v1/apps/${encodeURIComponent(slug)}/game-signin/secret`),
+    setReturns: (slug: string, return_addresses: string[]) =>
+      request<GameSigninSettings>("PUT", `/v1/apps/${encodeURIComponent(slug)}/game-signin/returns`, { return_addresses }),
+    turnOff: (slug: string) => request<GameSigninSettings>("DELETE", `/v1/apps/${encodeURIComponent(slug)}/game-signin`),
+    choice: (slug: string) => request<GameSigninChoice>("GET", `/v1/apps/${encodeURIComponent(slug)}/signin-choice`),
+    answer: (slug: string, allowed: boolean) =>
+      request<GameSigninChoice>("PUT", `/v1/apps/${encodeURIComponent(slug)}/signin-choice`, { allowed }),
+    mine: () => request<MyGameSignin[]>("GET", "/v1/me/game-signins"),
+    request: (id: string) => request<GameSigninRequest>("GET", `/v1/game-signin/requests/${encodeURIComponent(id)}`),
+    allow: (id: string) => request<{ redirect_url: string }>("POST", `/v1/game-signin/requests/${encodeURIComponent(id)}/allow`),
+    deny: (id: string) => request<{ redirect_url: string }>("POST", `/v1/game-signin/requests/${encodeURIComponent(id)}/deny`),
+  },
   aiConnect: {
     request: (id: string) => request<AiConnectRequest>("GET", `/v1/oauth/requests/${encodeURIComponent(id)}`),
     approve: (id: string, choices: AiConnectChoices) =>

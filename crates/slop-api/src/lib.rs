@@ -37,6 +37,7 @@ pub mod fixes;
 pub mod foryou;
 pub mod friends;
 pub mod frozen;
+pub mod game_signin;
 pub mod github_app;
 pub mod history;
 pub mod holds;
@@ -268,8 +269,10 @@ pub fn router(state: AppState) -> anyhow::Result<Router> {
     // SameSite=Lax cookies this replaces per-request CSRF tokens (docs/SECURITY.md §4.2).
     // AI tools' token, registration and revocation requests carry no cookies, and browser-based
     // tools send them from their own origin (agent_oauth.rs).
-    let mut csrf = CsrfLayer::new()
-        .with_insecure_bypass(|m, uri| agent_oauth::is_client_endpoint(m, uri.path()));
+    let mut csrf = CsrfLayer::new().with_insecure_bypass(|m, uri| {
+        agent_oauth::is_client_endpoint(m, uri.path())
+            || game_signin::is_client_endpoint(m, uri.path())
+    });
     for origin in &state.config.trusted_origins {
         csrf = csrf.add_trusted_origin(origin)?;
     }
@@ -338,6 +341,8 @@ pub fn router(state: AppState) -> anyhow::Result<Router> {
         .merge(teams::routes())
         .merge(frozen::routes())
         .merge(friends::routes())
+        .merge(game_signin::routes())
+        .merge(game_signin::client_routes().layer(agent_oauth::cors()))
         .merge(push::routes())
         .merge(repo_owner::routes())
         .merge(repo_tokens::routes())

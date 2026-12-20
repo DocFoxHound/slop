@@ -226,7 +226,7 @@ fn is_loopback(url: &Url) -> bool {
 /// port (RFC 8252 §7.3; the tool picks a free one each time) and any of this computer's names
 /// for itself (Claude Code has sent 127.0.0.1 for a registered localhost). The path and query
 /// must still match exactly.
-fn return_matches(registered: &[String], asked: &str) -> bool {
+pub(crate) fn return_matches(registered: &[String], asked: &str) -> bool {
     if registered.iter().any(|r| r == asked) {
         return true;
     }
@@ -426,13 +426,13 @@ async fn authorization_server(State(state): State<AppState>) -> Json<Value> {
 // Errors the tools read (RFC 6749 §5.2, RFC 7591 §3.2.2)
 
 #[derive(Debug)]
-struct OAuthError {
+pub(crate) struct OAuthError {
     status: StatusCode,
     code: &'static str,
     description: String,
 }
 
-fn oauth_error(code: &'static str, description: impl Into<String>) -> OAuthError {
+pub(crate) fn oauth_error(code: &'static str, description: impl Into<String>) -> OAuthError {
     OAuthError {
         status: if code == "invalid_client" {
             StatusCode::UNAUTHORIZED
@@ -468,10 +468,19 @@ impl From<sqlx::Error> for OAuthError {
     }
 }
 
-type OAuthResult<T> = Result<T, OAuthError>;
+/// `server_error`, for something that went wrong on SLAPorSLOP's side (already logged).
+pub(crate) fn server_error() -> OAuthError {
+    OAuthError {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        code: "server_error",
+        description: "something went wrong".into(),
+    }
+}
+
+pub(crate) type OAuthResult<T> = Result<T, OAuthError>;
 
 /// Form fields, refusing a field given twice (RFC 6749 §3.1).
-fn form(body: &[u8]) -> OAuthResult<HashMap<String, String>> {
+pub(crate) fn form(body: &[u8]) -> OAuthResult<HashMap<String, String>> {
     let mut out = HashMap::new();
     for (k, v) in url::form_urlencoded::parse(body) {
         if out.insert(k.to_string(), v.to_string()).is_some() {

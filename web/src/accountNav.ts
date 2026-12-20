@@ -36,7 +36,7 @@ export const ACCOUNT_SECTIONS: AccountSection[] = [
     label: "Profile",
     intro: "How you appear on SLAPorSLOP, and what other people can see.",
     group: "Account",
-    parts: ["profile", "details", "picture", "people-page", "privacy"],
+    parts: ["profile", "details", "picture", "people-page", "privacy", "game-signins"],
   },
   {
     id: "security",

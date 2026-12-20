@@ -8,6 +8,8 @@ authors.workspace = true
 
 [dependencies]
 anyhow = "1.0.104"
+# RSA keys for games' ID tokens (game_signin.rs); already built for TLS.
+aws-lc-rs = { version = "1.18.2", default-features = false }
 axum = { version = "0.8.9", features = ["macros"] }
 axum-extra = { version = "0.12.6", features = ["cookie", "query"] }
 base64 = "0.23.1"

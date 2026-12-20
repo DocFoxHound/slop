@@ -29,6 +29,7 @@ import {
   type SandboxHint,
 } from "./Sandbox";
 import { useSession } from "../session";
+import { GameSigninAsk } from "./GameSigninAsk";
 import { InlineIcon } from "./StoreIcons";
 
 export function formatBytes(n: number): string {
@@ -617,9 +618,12 @@ function DesktopControls({
   donate?: ReactNode;
   servers?: ServerRef[];
 }) {
+  const { me } = useSession();
   const build = useLoad(() => api.hasBuild(slug), [slug]);
   const sandboxStatus = useSandboxStatus();
   const [askSandbox, setAskSandbox] = useState(false);
+  // Sign in with SLAPorSLOP (crates/slop-api/src/game_signin.rs): asked once, before the first launch.
+  const [askSignin, setAskSignin] = useState(false);
   const [launched, setLaunched] = useState<Launched>();
   const [confirmUninstall, setConfirmUninstall] = useState(false);
   const [deleteSaves, setDeleteSaves] = useState(false);
@@ -717,6 +721,18 @@ function DesktopControls({
       setNeeds(missing);
       return;
     }
+    // A game that signs players in with SLAPorSLOP asks the first time. If the question can't be
+    // loaded, the game starts without a code, as it would for an older app.
+    if (me) {
+      const choice = await api.gameSignin.choice(targetSlug).catch(() => null);
+      if (choice?.offered && choice.answer === null) {
+        setAskSignin(true);
+        return;
+      }
+    }
+    afterSignin();
+  };
+  const afterSignin = () => {
     const status = sandboxStatus.data;
     if (status?.available && sandbox?.suggested && !decided(status, targetSlug)) setAskSandbox(true);
     else launch();
@@ -797,6 +813,18 @@ function DesktopControls({
         </button>
       </div>
     </div>
+  );
+  const signinPrompt = askSignin && me && (
+    <GameSigninAsk
+      slug={targetSlug}
+      title={targetTitle}
+      who={me.display_name}
+      onAnswered={() => {
+        setAskSignin(false);
+        afterSignin();
+      }}
+      onCancel={() => setAskSignin(false)}
+    />
   );
   const sandboxPrompt = askSandbox && (
     <SandboxPrompt
@@ -1070,6 +1098,7 @@ function DesktopControls({
         {needsNotice}
         {installed && buildNote}
         {offerSavesNotice}
+        {signinPrompt}
         {sandboxPrompt}
         {launchNotices}
         {failedNotice}
@@ -1105,6 +1134,7 @@ function DesktopControls({
           {needsNotice}
           {buildNote}
           {offerSavesNotice}
+          {signinPrompt}
           {sandboxPrompt}
           {sandboxSwitch}
           {launchNotices}

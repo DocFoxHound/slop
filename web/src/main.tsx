@@ -11,6 +11,7 @@ import { Guide } from "./pages/Guide";
 import { Account } from "./pages/Account";
 import { CombineAccounts, DesktopApprove, SignIn, SignUp } from "./pages/Auth";
 import { ConnectAi } from "./pages/ConnectAi";
+import { GameSignin } from "./pages/GameSignin";
 import { LegalIndex, LegalPage } from "./pages/Legal";
 import { Library } from "./pages/Library";
 import { Notifications } from "./pages/Notifications";
@@ -77,6 +78,8 @@ const router = createBrowserRouter([
       { path: "/desktop-signin/:id", element: <DesktopApprove /> },
       { path: "/connect-ai", element: <ConnectAi /> },
       { path: "/connect-ai/:id", element: <ConnectAi /> },
+      { path: "/game-signin", element: <GameSignin /> },
+      { path: "/game-signin/:id", element: <GameSignin /> },
       { path: "/signin", element: <SignIn /> },
       { path: "/signup", element: <SignUp /> },
       { path: "/account", element: <Account /> },

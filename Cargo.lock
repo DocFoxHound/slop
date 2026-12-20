@@ -6299,6 +6299,7 @@ name = "slop-api"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
  "axum",
  "axum-extra",
  "base64 0.23.1",

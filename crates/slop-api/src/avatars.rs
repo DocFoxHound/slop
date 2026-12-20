@@ -599,6 +599,17 @@ async fn serve(
     Query(q): Query<ServeQuery>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
+    respond(&state, id, q.v.as_deref(), &headers).await
+}
+
+/// The picture of `id`, with its caching headers: `v` is the version the address carries. Also
+/// served at a game's own address for its players (game_signin.rs), which doesn't name the account.
+pub(crate) async fn respond(
+    state: &AppState,
+    id: Uuid,
+    v: Option<&str>,
+    headers: &HeaderMap,
+) -> ApiResult<Response> {
     let row: Option<(Vec<u8>, String)> = sqlx::query_as(
         "select a.image, a.version from user_avatars a join users u on u.id = a.user_id
          where a.user_id = $1 and u.closed_at is null and u.suspended_at is null",
@@ -608,7 +619,7 @@ async fn serve(
     .await?;
     let (image, version) = row.ok_or(ApiError::NotFound)?;
     let etag = format!("\"{version}\"");
-    let cache = if q.v.as_deref() == Some(version.as_str()) {
+    let cache = if v == Some(version.as_str()) {
         "public, max-age=31536000, immutable"
     } else {
         "public, max-age=300"

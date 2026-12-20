@@ -871,7 +871,7 @@ async fn launch_app(
     let mut command = launch.command;
     let link = desktop.link.clone();
     // Slop Pulse: a signed-in launch gets a one-time token for the game to ping with
-    // (DESIGN §11). Best effort: the game starts either way.
+    // (DESIGN §11), and its sign-in code. Best effort: the game starts either way.
     if desktop.api.has_session() {
         let platform = if cfg!(windows) { "windows" } else { "linux" };
         let path = format!("/v1/apps/{}/launch?platform={platform}", urlencode(&slug));
@@ -891,6 +891,11 @@ async fn launch_app(
             }
             if let Some(seconds) = res.body["heartbeat_seconds"].as_i64() {
                 command.env("SLOP_PULSE_INTERVAL", seconds.to_string());
+            }
+            // Sign in with SLAPorSLOP: a one-time code the game's server swaps to learn who's
+            // playing, only for a game the player said yes to (game_signin.rs).
+            if let Some(code) = res.body["signin_code"].as_str() {
+                command.env("SLOP_SIGNIN_CODE", code);
             }
         }
     }

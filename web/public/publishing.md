@@ -104,6 +104,11 @@ from) and 4, and an https address instead of 2, 5 and 6: see [Browser games](#br
 - **Slop Build**, so releases build, sign and submit themselves. See
   [Option B](#option-b-slop-build). (Not for browser games.)
 
+### Optional
+
+- **Sign in with SLAPorSLOP**, for games with their own accounts: players are signed in with their
+  SLAPorSLOP account, with nothing to type. See [Sign in with SLAPorSLOP](#sign-in-with-slaporslop).
+
 ## Release stages
 
 | Stage | What it means | Time limit |
@@ -2202,6 +2207,143 @@ page's "playing now", or check by hand:
 ```sh
 curl -i -X POST "$SLOP_PULSE_URL/start" -H 'Content-Type: application/json' -d "{\"token\":\"$SLOP_PULSE_TOKEN\"}"
 ```
+
+## Sign in with SLAPorSLOP
+
+Optional, for games that have their own accounts. Players who launch your game from SLAPorSLOP are
+signed in to it with their SLAPorSLOP account, with nothing to type: your game's server learns who's
+playing and can make their game account the first time, then sign them in every time after.
+It works for browser games too, and for copies started outside SLAPorSLOP, through the usual
+"Sign in with…" button: it's standard OpenID Connect, so ready-made sign-in libraries work.
+
+**What your game learns:** an ID for the player that only your game gets (each game gets a
+different one, so makers can't match players across games), the name they show everyone, and
+their picture. **Never** their email, their SLAPorSLOP account ID, their friends, their country or
+age, or whether they donated. Players change their names: key your accounts on the ID.
+
+**You need a server.** The secret that swaps a code for the player must stay on a computer you
+control. A game without a server can't check who's playing, and a secret inside the game's files
+isn't secret: anyone could read it.
+
+**Turning it on.** On your app's Manage page, **Sign in with SLAPorSLOP** → **Turn on**. You get
+your game's **client ID** and **client secret**; the secret is shown once, so put it in your
+server's settings straight away (**Make a new secret** replaces it; the old one stops working at
+once). For the browser's way in, add your **return addresses** there too: `https://` addresses,
+or `http://127.0.0.1/…` (any port) for a program on the player's computer. Not for dedicated
+servers: their game signs players in.
+
+**The player says yes once.** The first time they play, SLAPorSLOP asks: *Let <your game> sign you
+in as <their name>?* After a yes, every launch signs them in. After a no, nothing is sent; they
+can change their answer on their account page, or by signing in to your game with the browser.
+
+### From the SLAPorSLOP app: `SLOP_SIGNIN_CODE`
+
+When a player who said yes starts your game from the SLAPorSLOP desktop app, the app sets
+`SLOP_SIGNIN_CODE`: a one-time code. Your game sends it to **your own server**, which swaps it:
+
+```sh
+curl -u "$CLIENT_ID:$CLIENT_SECRET" https://slaporslop.games/v1/game-signin/token \
+  -d grant_type=authorization_code -d "code=$SLOP_SIGNIN_CODE"
+```
+
+```json
+{
+  "access_token": "…", "token_type": "Bearer", "expires_in": 3600,
+  "id_token": "eyJ…", "scope": "openid profile",
+  "player": {
+    "id": "6f1c2b9e-…",
+    "name": "Pat",
+    "picture": "https://slaporslop.games/v1/game-signin/pictures/6f1c2b9e-…?v=…"
+  }
+}
+```
+
+`player.id` is the player's ID in your game: make their account with it the first time, and sign
+them in to that account every time after. `picture` is absent when they have none. The answer
+comes straight from SLAPorSLOP to your server, so you can use `player` as it is; the `id_token`
+says the same, signed, for sign-in libraries.
+
+A code works **once**, and within **15 minutes** of the launch. Swap it on your server, never in
+the game. Without `SLOP_SIGNIN_CODE` (the player said no, isn't signed in to SLAPorSLOP, has an
+older SLAPorSLOP app, or started the game some other way), use your own sign-in or the browser's
+way below.
+
+A game server in Python, standard library only:
+
+```python
+import base64, json, urllib.error, urllib.parse, urllib.request
+
+SLOP = "https://slaporslop.games"  # always your setting, never an address the game sends
+CLIENT_ID, CLIENT_SECRET = "slopgame_…", "slopgs_…"  # from your server's settings
+
+def slop_player(code):
+    """The player a code from the game is for, or None."""
+    body = urllib.parse.urlencode({"grant_type": "authorization_code", "code": code}).encode()
+    auth = base64.b64encode(f"{CLIENT_ID}:{CLIENT_SECRET}".encode()).decode()
+    req = urllib.request.Request(f"{SLOP}/v1/game-signin/token", body,
+                                 {"Authorization": f"Basic {auth}"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as res:
+            return json.load(res)["player"]  # {"id", "name", "picture"}
+    except urllib.error.HTTPError:
+        return None  # wrong, used or expired: use your own sign-in
+```
+
+Node.js (18 or newer):
+
+```js
+async function slopPlayer(code) {
+  const res = await fetch("https://slaporslop.games/v1/game-signin/token", {
+    method: "POST",
+    headers: { Authorization: "Basic " + btoa(`${CLIENT_ID}:${CLIENT_SECRET}`) },
+    body: new URLSearchParams({ grant_type: "authorization_code", code }),
+  });
+  return res.ok ? (await res.json()).player : null;
+}
+```
+
+### From the browser: OpenID Connect
+
+For browser games, a **Sign in with SLAPorSLOP** button on your site, or a game started outside
+SLAPorSLOP (open the browser, with a return address on `http://127.0.0.1`). Give your sign-in
+library the issuer and your client ID and secret; it finds the rest:
+
+| | |
+|---|---|
+| Issuer | `https://slaporslop.games/v1/game-signin` |
+| Discovery | `https://slaporslop.games/v1/game-signin/.well-known/openid-configuration` |
+| Flow | Authorization code, `scope=openid profile` |
+| Client authentication | `client_secret_basic` or `client_secret_post` |
+| ID tokens | RS256, keys at `…/v1/game-signin/jwks` |
+| User info | `GET …/v1/game-signin/userinfo` with the access token |
+
+The authorization request needs **PKCE** (`code_challenge` with `code_challenge_method=S256`) or
+an OpenID `nonce`; most libraries send both. A player who's signed in to SLAPorSLOP and has said
+yes comes straight back with a code, without seeing a page; otherwise SLAPorSLOP asks them to sign
+in and answer. `prompt=none` never shows a page (`login_required` or `consent_required` instead);
+`prompt=consent` always asks. A player who says no comes back with `error=access_denied`.
+
+The code is swapped exactly as above, with `redirect_uri` and your `code_verifier` too. If you
+read the ID token yourself, check its signature against the keys, `iss`, `aud` (your client ID)
+and `exp`, and the `nonce` if you sent one. `sub` is the player's ID in your game.
+
+### Answers and errors
+
+| Answer | Meaning |
+|---|---|
+| `401` `invalid_client` | The client ID or secret is wrong (or sign-in was turned off) |
+| `400` `invalid_grant` | The code is wrong, used, expired, for another game, or the player took back their yes |
+| `400` `invalid_request` | Something's missing, e.g. the `code_verifier` |
+| `429` | Too many requests from your server's address (600 a minute): wait as `Retry-After` says |
+
+Using a code twice ends the access token its first use gave. The access token reads the player's
+current name and picture for an hour (`userinfo`); after that, a new launch or sign-in gives a new
+one. Turning sign-in off on the Manage page stops the client ID and secret at once; players' IDs
+stay the same if you turn it on again.
+
+**Testing it.** Turn it on, say yes as a player, and launch your game from the SLAPorSLOP app: your
+game sees `SLOP_SIGNIN_CODE`. To try the swap by hand, print the code and run the `curl` above
+within 15 minutes.
 
 ## Checklist for agents
 

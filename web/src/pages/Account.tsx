@@ -9,6 +9,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from "react-route
 import { api, ApiError } from "../api";
 import { accountPath, accountSections, redirectForOldLink, sectionFromSlug, type AccountSection, type AccountSectionId } from "../accountNav";
 import { tokenBadge } from "../agentTokens";
+import { MyGameSignins } from "../components/GameSigninAsk";
 import { AiAgents } from "../components/AiAgents";
 import { Avatar } from "../components/Avatar";
 import { PasskeyNotice } from "../components/PasskeyNotice";
@@ -365,6 +366,8 @@ function ProfileSection() {
           )}
         </div>
       </section>
+
+      <MyGameSignins />
     </>
   );
 }

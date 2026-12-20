@@ -13,6 +13,7 @@ import { Link, useParams } from "react-router";
 import { api, ApiError, type AppChange, type ManageOverview, type RatingGroup, type WaitingRelease } from "../api";
 import { OffersPanel } from "../components/Offers";
 import { DemoPanel } from "../components/Demo";
+import { GameSigninPanel } from "../components/GameSigninPanel";
 import { BugReportsPanel, ReleaseFeedbackPanel } from "../components/BugReports";
 import { CommitStatusPanel } from "../components/CommitStatus";
 import { useInviteGate } from "../components/Invite";
@@ -110,6 +111,8 @@ export function Manage() {
           ) : (
             <DonationsPanel slug={slug} />
           )}
+          {/* A dedicated server signs nobody in: its game does (crates/slop-api/src/game_signin.rs). */}
+          {!server && <GameSigninPanel slug={slug} />}
           <RepoMove slug={slug} overview={m} browser={browser} onChanged={changed} />
           {app.data.private && <RepoAccessPanel slug={slug} repoUrl={app.data.repo_url} />}
           {/* A browser game already plays in the browser: a demo is for downloads. */}

@@ -164,6 +164,11 @@ fn classify(method: &Method, path: &str) -> Option<Class> {
     if path == "/v1/oauth/register" || path == "/v1/oauth/authorize" {
         return Some(Class::Auth);
     }
+    // A game's server swaps codes for all its players from one address (game_signin.rs): each
+    // request carries its secret, so it gets a read's allowance, not a write's.
+    if path == "/v1/game-signin/token" || path == "/v1/game-signin/userinfo" {
+        return Some(Class::Read);
+    }
     if method == Method::GET || method == Method::HEAD || method == Method::OPTIONS {
         Some(Class::Read)
     } else {
@@ -288,6 +293,10 @@ mod tests {
         assert_eq!(classify(&Method::PATCH, "/v1/apps/x"), Some(Class::Write));
         assert_eq!(classify(&Method::GET, "/v1/apps"), Some(Class::Read));
         assert_eq!(classify(&Method::GET, "/healthz"), None);
+        assert_eq!(
+            classify(&Method::POST, "/v1/game-signin/token"),
+            Some(Class::Read)
+        );
         assert_eq!(
             classify(&Method::GET, "/v1/check/repository"),
             Some(Class::Check)

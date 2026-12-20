@@ -61,6 +61,10 @@ struct Launched {
     heartbeat_seconds: i64,
     /// A browser game's address to open (`catalog::PLAY_ADDRESS`); null for everything else.
     play_address: Option<String>,
+    /// Hand this to the game as SLOP_SIGNIN_CODE: a one-time code its server swaps to learn who's
+    /// playing (game_signin.rs). Only for a game that offers it, to a player who said yes, and
+    /// never for a browser game (it would be in an address) or a dedicated server.
+    signin_code: Option<String>,
 }
 
 /// Called when a signed-in player launches an app (the desktop app) or plays a browser game (the
@@ -106,6 +110,7 @@ async fn launch(
             pulse_url,
             heartbeat_seconds: HEARTBEAT_SECONDS,
             play_address: None,
+            signin_code: None,
         }));
     }
     let play_address = match play_address {
@@ -192,11 +197,17 @@ async fn launch(
         .await?;
     }
     tx.commit().await?;
+    let signin_code = if in_browser {
+        None
+    } else {
+        crate::game_signin::launch_code(&state.db, app_id, user.id).await?
+    };
     Ok(Json(Launched {
         token,
         pulse_url,
         heartbeat_seconds: HEARTBEAT_SECONDS,
         play_address,
+        signin_code,
     }))
 }
 

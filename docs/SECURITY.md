@@ -303,6 +303,30 @@ Making a token and keeping it in an environment variable (§8.4.1) was where non
 
 **Left over:** a maker who approves a convincing phishing request still gives that tool what they chose (the same as handing over a token). Tool names are self-chosen, so a registered "Claude Code" may not be; the page says the name is only the tool's word and shows where the code goes. The per-address rate limits (§8.1) see all of Claude's or ChatGPT's users as a few addresses: a busy day could make their connectors wait; a limiter by token is the fix if it happens. Browser-based tools on other origins can register and get tokens (CORS is open on those endpoints, which use no cookies), but the MCP endpoint itself doesn't send CORS headers yet.
 
+### 8.4.4 Games signing players in (built 2026-12-20)
+
+A game's own server learns which SLAPorSLOP player is playing (`game_signin.rs`, DESIGN §8 "Sign in with SLAPorSLOP"): OpenID Connect's authorization code flow, plus a code the SLAPorSLOP app hands a launched game. Its own issuer (`/v1/game-signin`, with its discovery document under it), separate from the AI tools' authorization server (§8.4.3): different clients, tokens and tables, and the root's `/.well-known/openid-configuration` still answers 404.
+
+- **Confidential clients only.** Each game has a client ID and a secret, kept hashed (SHA-256 of 256 random bits) and shown once; HTTP Basic or the form. There's no public client: a game without a server can't keep a secret, and a check made inside the game proves nothing. Only the game's maker can turn it on, replace the secret (the old one stops at once) or turn it off, with a signed-in session; agent tokens can't (the routes aren't on their allowlist, and the handlers refuse agents).
+- **Codes.** 256 random bits, kept hashed, single use, bound to the game. A launch code is made only for a player who said yes to that game, lasts 15 minutes, and goes only into the launched process's environment (never for a browser game, where it would be in an address). A browser code lasts 5 minutes and needs PKCE S256 or an OpenID nonce (OAuth 2.1 §7.5.1); without PKCE the `redirect_uri` must be sent again and match. A code used twice ends the access tokens its game has for that player.
+- **Return addresses.** Listed by the maker: https, or http to this computer with any port (RFC 8252); checked with the AI tools' rules (`agent_oauth::check_return`, `return_matches`). An unknown game or unlisted address goes to SLAPorSLOP's own page, never to the address given. `iss` comes back with every answer (RFC 9207).
+- **Silent sign-in.** A signed-in player who said yes is sent straight back with a code (the cookie is SameSite=Lax, so this happens only on a top-level navigation). That's what OpenID providers do; the code can only go to an address the game's maker listed, and only that game's server can swap it. `prompt=none` never shows a page; `prompt=consent` always asks.
+- **ID tokens.** RS256 (the algorithm every OpenID library supports), 10 minutes, `aud` the client ID, `iss` the game issuer, `nonce` when sent. The key is made on first use (2048-bit RSA, aws-lc-rs), kept in `game_signin_keys`, sealed with `SLOP_FIELD_KEY` where the server has one (fields.rs). Replacing it means adding a newer key (all are published in the JWKS) and deleting the old one after a day.
+- **Access tokens** read the player's name and picture (`userinfo`) for an hour; there are no refresh tokens. They end when the player says no, the maker turns sign-in off, or the code is reused.
+- **Pairwise IDs.** Each game gets a random ID for each player (`game_players.player_id`), so two makers can't join their lists. Pictures are served under the game's issuer by that ID, never at the account's own picture address, which names the account. Only while the player says yes.
+- **Consent.** Asked once per game, on SLAPorSLOP's own pages (which can't be framed), naming the game, its maker, and where the answer sends the browser; the Sec-Fetch-Site/Origin check covers Yes and No. The token and userinfo endpoints take no cookies and skip that check (`is_client_endpoint`), and are open to any origin.
+
+| Threat | Mitigation |
+|---|---|
+| A maker tracking players across games | A different random ID per game; no email, account ID or country; pictures at a per-game address |
+| A stolen code | Hashed, single use, minutes, bound to the game, and swapped only with the game's secret (and PKCE or the nonce in the browser) |
+| A leaked game secret | Only swaps codes made for that game; the maker replaces it at once on Manage |
+| A game impersonating another on the consent page | The page shows the game and maker SLAPorSLOP knows, from the client ID, and where the browser goes |
+| Open redirect | Unknown games and unlisted addresses go to SLAPorSLOP's own page |
+| An under-18 account signing in to an 18+ game | The store's age rules decide who may say yes |
+
+**Left over:** a game that got a player's ID, name and picture keeps what it stored; saying no only stops new sign-ins (the account page says so). A maker who sees the secret can give it to anyone; that's no worse than their own server leaking it.
+
 ### 8.5 Chat: end-to-end encryption (decided)
 SLAPorSLOP **can't** read chat messages (`LEGAL.md` §4.6).
 - **Protocol:** **MLS** (Messaging Layer Security, RFC 9420), which handles one-to-one and group chats (player teams) with many devices.
@@ -352,7 +376,7 @@ More detail in `PAYMENTS.md`.
   - A clear privacy policy and a record of processing.
   - Data export and deletion, self-service.
   - Data processing agreements with every subprocessor.
-- **Data minimization:** Pulse has no device IDs or gameplay data. Analytics are aggregated and opt-in where the law requires. Makers' History is daily totals per app (no account ids, nothing for private apps). The numbers are counts, not audited figures: a maker can be shown a number other accounts inflated within the limits above (60 library adds an hour per account per copy of the API; one play per account per day).
+- **Data minimization:** Pulse has no device IDs or gameplay data. Games that sign players in get a per-game ID, the name and the picture, only after the player says yes (§8.4.4). Analytics are aggregated and opt-in where the law requires. Makers' History is daily totals per app (no account ids, nothing for private apps). The numbers are counts, not audited figures: a maker can be shown a number other accounts inflated within the limits above (60 library adds an hour per account per copy of the API; one play per account per day).
 - **Retention:**
   - Pulse heartbeats are aggregated within 24 hours and the raw events deleted.
   - Logs are kept 30–90 days.
