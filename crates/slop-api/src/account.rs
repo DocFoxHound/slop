@@ -117,6 +117,12 @@ const EXPORT: &[(&str, &str)] = &[
          from new_app_requests r where r.user_id = $1",
     ),
     (
+        "jam_entries",
+        "select coalesce(jsonb_agg(jsonb_build_object('jam', j.slug, 'app', a.slug, 'entered_at', e.entered_at,
+                'prize', e.prize, 'taken_out_at', e.gone_at, 'taken_out_by', e.gone_by) order by e.entered_at), '[]')
+         from jam_entries e join jams j on j.id = e.jam_id join apps a on a.id = e.app_id where a.maker_id = $1",
+    ),
+    (
         "votes",
         "select coalesce(jsonb_agg(jsonb_build_object('app', a.slug) || (to_jsonb(v) - 'user_id' - 'app_id')), '[]')
          from votes v join apps a on a.id = v.app_id where v.user_id = $1",
@@ -541,7 +547,7 @@ pub async fn close_account(
     let mut tx = db.begin().await?;
     let closed = sqlx::query(
         "update users set closed_at = now(), email = null, personalize = null, share_playtime = false,
-                          vat_number = null, vat_checked_at = null,
+                          vat_number = null, vat_checked_at = null, campaign = null,
                 is_admin = false
          where id = $1 and closed_at is null",
     )

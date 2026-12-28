@@ -33,7 +33,7 @@ export function storeSection(pathname: string, search: string, categories: Categ
   if (category) return ON_BAR.includes(category) ? (category as Section) : "more";
   // "Everything" is search without words; a search with words is just a search.
   if (pathname === "/search") return new URLSearchParams(search).get("q") ? null : "more";
-  if (["/upcoming", "/made-with-people", "/community", "/teams"].includes(pathname)) return "more";
+  if (["/upcoming", "/made-with-people", "/community", "/teams", "/jams"].includes(pathname) || pathname.startsWith("/jams/")) return "more";
   return null;
 }
 
@@ -136,6 +136,7 @@ const DISCOVER: Array<[string, StoreIconName, string]> = [
   ["/made-with-people", "made", "Made with people"],
   ["/community", "community", "Community builds"],
   ["/teams", "teams", "Teams"],
+  ["/jams", "jams", "Game jams"],
 ];
 
 /** For makers, in More and on the sidebar. */

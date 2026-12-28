@@ -2537,6 +2537,82 @@ export interface ProfileEdit {
   reason: string;
 }
 
+/** A game jam (crates/slop-api/src/jams.rs). */
+export interface JamSummary {
+  slug: string;
+  title: string;
+  /** Null until it starts. */
+  theme: string | null;
+  phase: "upcoming" | "running" | "ended";
+  starts_at: string;
+  ends_at: string;
+  /** Entries in the store. */
+  entries: number;
+  /** The first prize first. */
+  prizes: string[];
+}
+
+/** One of the maker's own apps: `in_store` means it shows among a jam's entries. */
+export interface JamOwnApp {
+  slug: string;
+  title: string;
+  in_store: boolean;
+}
+
+export interface JamPage extends JamSummary {
+  about: string;
+  rules: string;
+  /** Entries go in the store without the wait between new apps. */
+  skip_wait: boolean;
+  /** Winners first, then by rating. */
+  apps: Array<AppSummary & { prize: string | null }>;
+  /** Null when signed out. `can_enter` is empty once they've entered, and outside the jam's dates. */
+  mine: { entry: JamOwnApp | null; can_enter: JamOwnApp[] } | null;
+}
+
+/** What staff write about a jam. */
+export interface JamBody {
+  title: string;
+  theme: string;
+  about: string;
+  rules: string;
+  prizes: string[];
+  starts_at: string;
+  ends_at: string;
+  published: boolean;
+  skip_wait: boolean;
+}
+
+export interface AdminJam extends JamBody {
+  slug: string;
+  phase: JamSummary["phase"];
+  entries: Array<{
+    slug: string;
+    title: string;
+    maker_id: string;
+    maker: string;
+    in_store: boolean;
+    entered_at: string;
+    prize: string | null;
+  }>;
+}
+
+/** A link SLAPorSLOP hands out, and what it brought (crates/slop-api/src/campaigns.rs). */
+export interface Campaign {
+  tag: string;
+  name: string;
+  path: string;
+  /** SLAPorSLOP's own: it can't be removed. */
+  built_in: boolean;
+  created_at: string;
+  visits: number;
+  visits_30d: number;
+  signups: number;
+  /** Of the sign-ups, the ones that have put an app in the store. */
+  makers: number;
+  link: string;
+}
+
 /** Staff-made shelves and the automatic ones (shelves.rs). */
 export interface AdminShelves {
   shelves: Array<{
@@ -3682,6 +3758,16 @@ export const api = {
   shelf: (slug: string) => request<StoreShelf>("GET", `/v1/shelves/staff/${encodeURIComponent(slug)}`),
   glowUps: () => request<Array<AppSummary & { before: number; after: number }>>("GET", "/v1/shelves/glow-ups"),
   hot: () => request<HotApp[]>("GET", "/v1/shelves/hot"),
+  jams: {
+    /** Running first, then the next to start, then past ones. */
+    list: () => request<{ jams: JamSummary[] }>("GET", "/v1/jams").then((r) => r.jams),
+    one: (slug: string) => request<JamPage>("GET", `/v1/jams/${encodeURIComponent(slug)}`),
+    /** 422 on `app` when it can't enter; 409 when the jam isn't running or another app is in. */
+    enter: (slug: string, app: string) => request<JamPage>("POST", `/v1/jams/${encodeURIComponent(slug)}/entry`, { app }),
+    leave: (slug: string) => request<JamPage>("DELETE", `/v1/jams/${encodeURIComponent(slug)}/entry`),
+  },
+  /** Counts one opening of a link we handed out. */
+  campaignVisit: (tag: string) => request<void>("POST", `/v1/campaigns/${encodeURIComponent(tag)}/visit`),
   app: (slug: string) =>
     request<AppDetail>("GET", `/v1/apps/${encodeURIComponent(slug)}`),
   createApp: (app: NewApp) => request<AppDetail>("POST", "/v1/apps", app),
@@ -4004,6 +4090,32 @@ export const api = {
     orderShelves: (slugs: string[]) => request<AdminShelves>("PUT", "/v1/admin/shelves/order", { slugs }),
     hideFrontShelf: (key: string, hidden: boolean) =>
       request<AdminShelves>("POST", `/v1/admin/front-shelves/${encodeURIComponent(key)}`, { hidden }),
+    campaigns: () => request<{ campaigns: Campaign[] }>("GET", "/v1/admin/campaigns").then((r) => r.campaigns),
+    createCampaign: (b: { tag: string; name: string; path: string }) =>
+      request<{ campaigns: Campaign[] }>("POST", "/v1/admin/campaigns", b).then((r) => r.campaigns),
+    deleteCampaign: (tag: string) =>
+      request<{ campaigns: Campaign[] }>("DELETE", `/v1/admin/campaigns/${encodeURIComponent(tag)}`).then((r) => r.campaigns),
+    jams: () => request<{ jams: AdminJam[] }>("GET", "/v1/admin/jams").then((r) => r.jams),
+    createJam: (b: JamBody & { slug: string }) =>
+      request<{ jams: AdminJam[] }>("POST", "/v1/admin/jams", b).then((r) => r.jams),
+    updateJam: (slug: string, b: JamBody) =>
+      request<{ jams: AdminJam[] }>("PUT", `/v1/admin/jams/${encodeURIComponent(slug)}`, b).then((r) => r.jams),
+    deleteJam: (slug: string) =>
+      request<{ jams: AdminJam[] }>("DELETE", `/v1/admin/jams/${encodeURIComponent(slug)}`).then((r) => r.jams),
+    /** Null takes the prize back. The maker is told about a prize. */
+    setJamPrize: (slug: string, app: string, prize: string | null) =>
+      request<{ jams: AdminJam[] }>(
+        "PUT",
+        `/v1/admin/jams/${encodeURIComponent(slug)}/entries/${encodeURIComponent(app)}`,
+        { prize },
+      ).then((r) => r.jams),
+    /** The maker is told why, and it can't enter this jam again. */
+    removeJamEntry: (slug: string, app: string, reason: string) =>
+      request<{ jams: AdminJam[] }>(
+        "POST",
+        `/v1/admin/jams/${encodeURIComponent(slug)}/entries/${encodeURIComponent(app)}/remove`,
+        { reason },
+      ).then((r) => r.jams),
     legalDocuments: () => request<AdminLegalDocument[]>("GET", "/v1/admin/legal"),
     /** A sensitive action: may wait for a second person (202). */
     publishLegal: (kind: string, summary: string, body_md: string) =>
@@ -4514,8 +4626,9 @@ export const api = {
   /** Full-page navigation target that starts GitHub sign-in. */
   githubSignInUrl: (returnTo: string) =>
     `${API_BASE}/v1/auth/github/start${query({ return_to: returnTo })}`,
-  signInUrl: (provider: SignInProvider, returnTo: string) =>
-    `${API_BASE}/v1/auth/${provider}/start${query({ return_to: returnTo })}`,
+  /** `from`: the tag of the link that brought them (campaign.ts), kept if they make an account. */
+  signInUrl: (provider: SignInProvider, returnTo: string, from?: string) =>
+    `${API_BASE}/v1/auth/${provider}/start${query({ return_to: returnTo, from })}`,
   /** Linking another sign-in: signs in again first if needed, then to the provider. */
   linkUrl: (provider: SignInProvider, returnTo = "/account/security#sign-ins") =>
     `${API_BASE}/v1/auth/${provider}/link${query({ return_to: returnTo })}`,

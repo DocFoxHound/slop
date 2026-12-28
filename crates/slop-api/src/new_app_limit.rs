@@ -8,6 +8,8 @@
 //!   and store-page changes of apps already there are never limited. Dedicated servers aren't
 //!   counted and don't wait: they have no store entry of their own. An app staff put back after
 //!   an appeal isn't new.
+//! - **A jam's entry** doesn't wait when staff let that jam's entries skip it, one per maker
+//!   (jams.rs), until a week after the jam ends; the next new app waits from it.
 //! - **The routes check it** (`claim`, with the maker's row locked so two requests at once can't
 //!   both pass), not the functions behind them. Staff's own accounts pass.
 //! - **The period** is staff's to set (Admin → Store); 0 switches the limit off.
@@ -126,6 +128,13 @@ pub async fn wait_for(
            and a.new_listing_at > coalesce(u.new_app_clear_at, '-infinity')
            and not exists (select 1 from apps x where x.id = $2
                              and (x.new_listing_at is not null or x.branch_kind = 'server'))
+           -- One entry per maker in a jam whose entries don't wait (jams.rs).
+           and not exists (select 1 from jam_entries e join jams j on j.id = e.jam_id
+                           where e.app_id = $2 and e.gone_at is null and j.published and j.skip_wait
+                             and now() >= j.starts_at and now() < j.ends_at + interval '7 days'
+                             and not exists (select 1 from jam_entries other join apps o on o.id = other.app_id
+                                             where other.jam_id = j.id and o.maker_id = u.id and o.id <> e.app_id
+                                               and o.new_listing_at >= j.starts_at))
          order by a.new_listing_at desc
          limit 1",
     )

@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 
+import { takeCampaign } from "./campaign";
 import { Layout } from "./components/Layout";
 import { Admin } from "./pages/Admin";
 import { AppPage } from "./pages/AppPage";
@@ -33,6 +34,7 @@ import { PeopleEdit } from "./pages/PeopleEdit";
 import { Sim } from "./pages/Sim";
 import { Transparency } from "./pages/Transparency";
 import { Awards } from "./pages/Awards";
+import { JamPage, Jams } from "./pages/Jams";
 import { Source } from "./pages/Source";
 import { Contact } from "./pages/Contact";
 import { Verify } from "./pages/Verify";
@@ -43,6 +45,9 @@ import { ShelfPage } from "./pages/ShelfPage";
 import { Team, Teams } from "./pages/Teams";
 import { SessionProvider } from "./session";
 import "./styles.css";
+
+// Before the router reads the address.
+takeCampaign();
 
 const router = createBrowserRouter([
   {
@@ -98,6 +103,8 @@ const router = createBrowserRouter([
       { path: "/legal/:kind", element: <LegalPage /> },
       { path: "/transparency", element: <Transparency /> },
       { path: "/awards", element: <Awards /> },
+      { path: "/jams", element: <Jams /> },
+      { path: "/jams/:slug", element: <JamPage /> },
       { path: "/source", element: <Source /> },
       { path: "/contact", element: <Contact /> },
       { path: "/verify", element: <Verify /> },

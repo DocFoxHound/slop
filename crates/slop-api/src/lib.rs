@@ -17,6 +17,7 @@ pub mod bad_links;
 pub mod bounties;
 pub mod branches;
 pub mod bug_reports;
+pub mod campaigns;
 pub mod catalog;
 pub mod challenge;
 pub mod chat;
@@ -44,6 +45,7 @@ pub mod holds;
 pub mod hot;
 pub mod interested;
 pub mod invites;
+pub mod jams;
 pub mod label;
 pub mod legal;
 pub mod legal_requests;
@@ -81,6 +83,7 @@ pub mod reviews;
 pub mod save_sync;
 pub mod scan;
 pub mod scan_server;
+pub mod share;
 pub mod shelves;
 pub mod sim;
 pub mod sim_donations;
@@ -321,6 +324,8 @@ pub fn router(state: AppState) -> anyhow::Result<Router> {
         .merge(featured::routes())
         .merge(invites::routes())
         .merge(new_app_limit::routes())
+        .merge(campaigns::routes())
+        .merge(jams::routes())
         .merge(awards::routes())
         .merge(shelves::routes())
         .merge(foryou::routes())
@@ -482,11 +487,23 @@ pub fn router(state: AppState) -> anyhow::Result<Router> {
                 )),
         )
         .merge(demos::play_routes())
-        .nest("/v1", v1.fallback(not_found));
+        .merge(share::routes())
+        // Answers for programs, not pages for a search engine's results.
+        .nest(
+            "/v1",
+            v1.fallback(not_found).layer(header_layer(
+                HeaderName::from_static("x-robots-tag"),
+                "noindex",
+            )),
+        );
     // Optionally serve the built website (web/dist) from the same origin, so one process runs the
     // whole site. Otherwise everything outside /v1 is a JSON 404.
     router = match &state.config.web_dir {
-        Some(dir) => router.fallback_service(web::service(dir, state.config.public_url.as_str())),
+        Some(dir) => {
+            router.fallback_service(web::service(dir, state.config.public_url.as_str()).layer(
+                axum::middleware::from_fn_with_state(state.clone(), share::previews),
+            ))
+        }
         None => router.fallback(not_found),
     };
     // The play origin serves demos and nothing else; demos are only on it.

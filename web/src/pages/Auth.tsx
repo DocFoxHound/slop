@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { api, API_BASE, ApiError, PROVIDER_LABEL, type SignInProvider } from "../api";
+import { campaign } from "../campaign";
 import { LinkSignIn } from "../components/LinkSignIn";
 import { createPasskey, passkeysSupported, signWithPasskey } from "../passkeys";
 import { Loading } from "../components/ui";
@@ -79,7 +80,7 @@ function WebSignIn({ returnTo, error }: { returnTo: string; error: string | null
         {providers.data && available.length === 0 && <p className="notice">Sign-in isn't set up on this server yet.</p>}
         <div className="provider-list">
           {available.map((p) => (
-            <a key={p} className="btn big provider" href={api.signInUrl(p, returnTo)}>
+            <a key={p} className="btn big provider" href={api.signInUrl(p, returnTo, campaign())}>
               Continue with {PROVIDER_LABEL[p]}
             </a>
           ))}

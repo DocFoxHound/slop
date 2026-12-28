@@ -192,6 +192,15 @@ SLAPorSLOP is a Steam-style store for **apps and games made with AI**, from smal
 - **Staff answer** in the review queue (New app requests), as people or with the admin tools: allow one more now, lift the wait for the account until staff put it back, or say no with a reason. The maker is told each time, and each answer is in the audit log. Staff's own accounts never wait.
 - **On the website:** `components/NewAppLimit.tsx` (the notice and the form), `pages/admin/NewApps.tsx` (the card and the setting).
 
+### Bringing people in (built 2026-12-28)
+
+Five free ways for the store to be found, asked for by the owner on 2026-12-28.
+- **Link previews** (`share.rs`): a link to a page, pasted in Discord, Reddit or a chat, shows its title, what it is and a picture. The server writes them into the page's head as it serves it, for store pages, jams, People profiles and the fixed pages. It says only what a signed-out visitor who may be under 18 can see; a private, hidden or missing page gets the site's own card, so nothing tells them apart. The default picture is `web/public/share.png`.
+- **Search engines**: `/robots.txt` and `/sitemap.xml` (the fixed pages, the apps in the store and the jams). Only the live site asks to be listed; any other address (the dev server, someone's own copy) tells search engines to stay out.
+- **Rating badge**: `/badge/{slug}.svg` is a picture with the app's rating as it is now, for a maker's GitHub page or website; Manage has the code to paste. It follows the rating's own rule (a percentage from 5 votes). A private app's address answers like one that doesn't exist.
+- **Links we hand out** (`campaigns.rs`, migration 0112): a link ending in `?from=tag`, made by staff on Admin → Front page, with how often it was opened, the accounts made from it, and how many of those put an app in the store. The website takes the tag out of the address and holds it in memory only: no cookie, nothing stored on the visitor's device, nothing about who opened it. An account made while the page stays open keeps the tag. The badge's links count under `badge`. Signing in from the desktop app isn't counted.
+- **Game jams** (`jams.rs`, migration 0113): staff set a theme, dates, prizes and rules (Admin → Front page) and publish it. `/jams` lists them, and the front page announces one from two weeks before it starts. The theme stays hidden until then, also from the API. While it runs, a maker enters one new app (one that wasn't in the store before the jam started) from the jam's page or the app's Manage page. Entries in the store show, ranked like the store ranks: prize winners first, then by rating. Staff give prizes by name and can take an entry out with a reason; the maker is told of both. A jam can let its entries in without the two weeks between new apps. Prize money is settled outside the site.
+
 ### Browser games (built 2026-11-07)
 
 **Decided 2026-11-07:** a game can run entirely on its maker's own website, with no download and no launcher. It's a different thing from **browser demos** (below), which are SLAPorSLOP-hosted web builds of downloadable games for their first 14 days.

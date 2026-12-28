@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Game jams outside their own pages: the front page's notice, and entering from Manage. And the
+// code for the rating badge.
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { api, ApiError, type JamPage, type JamSummary } from "../api";
+import { JamNotice, JamPanel, jamToAnnounce } from "./Jams";
+import { waitUntil } from "./NewAppLimit";
+import { badgeCode } from "./RatingBadge";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const running: JamSummary = {
+  slug: "tiny",
+  title: "Tiny Worlds",
+  theme: "One screen only",
+  phase: "running",
+  starts_at: "2027-01-02T12:00:00Z",
+  ends_at: "2027-01-09T12:00:00Z",
+  entries: 2,
+  prizes: ["$300", "$100"],
+};
+const upcoming: JamSummary = { ...running, slug: "next", title: "Next Jam", theme: null, phase: "upcoming", starts_at: "2027-02-01T12:00:00Z" };
+const page: JamPage = {
+  ...running,
+  about: "",
+  rules: "",
+  skip_wait: true,
+  apps: [],
+  mine: { entry: null, can_enter: [{ slug: "pond", title: "Pond", in_store: false }] },
+};
+
+describe("the front page's jam notice", () => {
+  it("announces the running jam, or one starting within two weeks", () => {
+    expect(jamToAnnounce([running, upcoming])).toBe(running);
+    expect(jamToAnnounce([upcoming], Date.parse("2027-01-20T12:00:00Z"))).toBe(upcoming);
+    expect(jamToAnnounce([upcoming], Date.parse("2027-01-10T12:00:00Z"))).toBeUndefined();
+    expect(jamToAnnounce([{ ...running, phase: "ended" }])).toBeUndefined();
+  });
+
+  it("says the theme and when it ends", async () => {
+    vi.spyOn(api.jams, "list").mockResolvedValue([running]);
+    render(<JamNotice />, { wrapper: MemoryRouter });
+    const notice = await screen.findByRole("region", { name: "Game jam on now: Tiny Worlds" });
+    expect(notice.textContent).toContain(`The theme is One screen only. Ends ${waitUntil(running.ends_at)}. 2 entries so far`);
+    expect(screen.getByRole("link", { name: "Tiny Worlds" }).getAttribute("href")).toBe("/jams/tiny");
+  });
+});
+
+describe("a jam on an app's Manage page", () => {
+  it("enters the app, then takes it out", async () => {
+    vi.spyOn(api.jams, "list").mockResolvedValue([running, upcoming]);
+    const one = vi.spyOn(api.jams, "one").mockResolvedValue(page);
+    const enter = vi.spyOn(api.jams, "enter").mockResolvedValue({
+      ...page,
+      mine: { entry: { slug: "pond", title: "Pond", in_store: false }, can_enter: [] },
+    });
+    vi.spyOn(api.jams, "leave").mockResolvedValue(page);
+    const told = vi.fn();
+    window.addEventListener("slop:new-app-limit", told);
+    render(<JamPanel slug="pond" title="Pond" />, { wrapper: MemoryRouter });
+    fireEvent.click(await screen.findByRole("button", { name: "Enter this app" }));
+    await screen.findByText("This app is your entry.");
+    expect(one).toHaveBeenCalledExactlyOnceWith("tiny");
+    expect(enter).toHaveBeenCalledWith("tiny", "pond");
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("region").textContent).toContain("shows among the entries once it's in the store. Entries don't wait");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("status")));
+    fireEvent.click(screen.getByRole("button", { name: "Take it out of the jam" }));
+    await screen.findByRole("button", { name: "Enter this app" });
+    window.removeEventListener("slop:new-app-limit", told);
+  });
+
+  it("says why an app couldn't enter", async () => {
+    vi.spyOn(api.jams, "list").mockResolvedValue([running]);
+    vi.spyOn(api.jams, "one").mockResolvedValue(page);
+    vi.spyOn(api.jams, "enter").mockRejectedValue(new ApiError(409, "conflict", "This jam has ended."));
+    render(<JamPanel slug="pond" title="Pond" />, { wrapper: MemoryRouter });
+    fireEvent.click(await screen.findByRole("button", { name: "Enter this app" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("This jam has ended.");
+  });
+
+  it("isn't there for an app that can't enter", async () => {
+    vi.spyOn(api.jams, "list").mockResolvedValue([running]);
+    const one = vi.spyOn(api.jams, "one").mockResolvedValue(page);
+    const { container } = render(<JamPanel slug="old-app" title="Old" />, { wrapper: MemoryRouter });
+    await waitFor(() => expect(one).toHaveBeenCalled());
+    await one.mock.results[0].value;
+    expect(container.textContent).toBe("");
+  });
+});
+
+it("the badge's code shows the rating and opens the store page", () => {
+  expect(badgeCode("https://slopai.games", "pond")).toEqual({
+    markdown: "[![Rate me on SLAPorSLOP](https://slopai.games/badge/pond.svg)](https://slopai.games/app/pond?from=badge)",
+    html: '<a href="https://slopai.games/app/pond?from=badge"><img src="https://slopai.games/badge/pond.svg" alt="Rate me on SLAPorSLOP" height="20"></a>',
+  });
+});

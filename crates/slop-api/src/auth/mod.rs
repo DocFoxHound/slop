@@ -22,6 +22,7 @@ use uuid::Uuid;
 use crate::{
     AppState,
     error::{ApiError, ApiResult, is_unique_violation},
+    shelves::valid_slug,
     tokens::{hash_token, new_token, pkce_challenge},
 };
 use oauth::Provider;
@@ -107,6 +108,9 @@ async fn providers(State(state): State<AppState>) -> Json<Providers> {
 #[derive(Deserialize)]
 struct StartQuery {
     return_to: Option<String>,
+    /// The tag of the SLAPorSLOP link that brought them here (campaigns.rs), kept if they make an
+    /// account.
+    from: Option<String>,
 }
 
 fn provider_from(name: &str, state: &AppState) -> ApiResult<Provider> {
@@ -126,6 +130,7 @@ async fn begin(
     provider: Provider,
     return_to: Option<&str>,
     link: Option<&CurrentUser>,
+    campaign: Option<&str>,
 ) -> ApiResult<(CookieJar, Redirect)> {
     let oauth_state = new_token();
     let verifier = new_token();
@@ -133,8 +138,8 @@ async fn begin(
         .execute(&state.db)
         .await?;
     sqlx::query(
-        "insert into oauth_flows (state_hash, provider, pkce_verifier, return_to, expires_at, link_user_id, link_session_id)
-         values ($1, $2, $3, $4, now() + $5, $6, $7)",
+        "insert into oauth_flows (state_hash, provider, pkce_verifier, return_to, expires_at, link_user_id, link_session_id, campaign)
+         values ($1, $2, $3, $4, now() + $5, $6, $7, (select tag from campaigns where tag = $8))",
     )
     .bind(hash_token(&oauth_state))
     .bind(provider.name())
@@ -143,6 +148,7 @@ async fn begin(
     .bind(OAUTH_FLOW_LIFETIME)
     .bind(link.map(|u| u.id))
     .bind(link.map(|u| u.session_id))
+    .bind(campaign)
     .execute(&state.db)
     .await?;
     let url = oauth::authorize_url(state, provider, &oauth_state, &pkce_challenge(&verifier))
@@ -165,7 +171,15 @@ async fn start(
     Query(query): Query<StartQuery>,
 ) -> ApiResult<(CookieJar, Redirect)> {
     let provider = provider_from(&provider, &state)?;
-    begin(&state, jar, provider, query.return_to.as_deref(), None).await
+    begin(
+        &state,
+        jar,
+        provider,
+        query.return_to.as_deref(),
+        None,
+        query.from.as_deref().filter(|tag| valid_slug(tag)),
+    )
+    .await
 }
 
 /// Linking another sign-in to the signed-in account (SECURITY §4.1): only from a signed-in
@@ -194,7 +208,7 @@ async fn link_start(
         );
         return Ok(Redirect::to(&to).into_response());
     };
-    Ok(begin(&state, jar, provider, Some(&back), Some(&user))
+    Ok(begin(&state, jar, provider, Some(&back), Some(&user), None)
         .await?
         .into_response())
 }
@@ -244,15 +258,16 @@ async fn callback(
             "sign-in expired or was started in another browser",
         ));
     }
-    let flow: Option<(String, String, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+    type Flow = (String, String, Option<Uuid>, Option<Uuid>, Option<String>);
+    let flow: Option<Flow> = sqlx::query_as(
         "delete from oauth_flows where state_hash = $1 and provider = $2 and expires_at > now()
-         returning pkce_verifier, return_to, link_user_id, link_session_id",
+         returning pkce_verifier, return_to, link_user_id, link_session_id, campaign",
     )
     .bind(hash_token(&query_state))
     .bind(provider.name())
     .fetch_optional(&state.db)
     .await?;
-    let Some((verifier, return_to, link_user, link_session)) = flow else {
+    let Some((verifier, return_to, link_user, link_session, campaign)) = flow else {
         return Err(ApiError::invalid(
             "state",
             "sign-in expired, please try again",
@@ -373,8 +388,8 @@ async fn callback(
         .await?;
     sqlx::query(
         "insert into pending_signups
-             (token_hash, provider, provider_subject, suggested_name, email, return_to, expires_at, login, picture_url)
-         values ($1, $2, $3, $4, $5, $6, now() + $7, $8, $9)",
+             (token_hash, provider, provider_subject, suggested_name, email, return_to, expires_at, login, picture_url, campaign)
+         values ($1, $2, $3, $4, $5, $6, now() + $7, $8, $9, (select tag from campaigns where tag = $10))",
     )
     .bind(hash_token(&signup_token))
     .bind(provider.name())
@@ -385,6 +400,7 @@ async fn callback(
     .bind(SIGNUP_LIFETIME)
     .bind(&profile.login)
     .bind(&picture)
+    .bind(&campaign)
     .execute(&state.db)
     .await?;
 
@@ -588,26 +604,28 @@ async fn signup(
         String,
         Option<String>,
         Option<String>,
+        Option<String>,
     );
     let pending: Option<Pending> = sqlx::query_as(
         "delete from pending_signups where token_hash = $1 and expires_at > now()
-         returning provider, provider_subject, email, return_to, login, picture_url",
+         returning provider, provider_subject, email, return_to, login, picture_url, campaign",
     )
     .bind(hash_token(&token))
     .fetch_optional(&mut *tx)
     .await?;
-    let (provider, subject, email, return_to, login, picture) =
+    let (provider, subject, email, return_to, login, picture, campaign) =
         pending.ok_or(ApiError::Unauthorized)?;
 
     let user_id = Uuid::now_v7();
     sqlx::query(
-        "insert into users (id, display_name, email, country_code, age_16_confirmed_at)
-         values ($1, $2, $3, $4, now())",
+        "insert into users (id, display_name, email, country_code, age_16_confirmed_at, campaign)
+         values ($1, $2, $3, $4, now(), (select tag from campaigns where tag = $5))",
     )
     .bind(user_id)
     .bind(&display_name)
     .bind(&email)
     .bind(&country_code)
+    .bind(&campaign)
     .execute(&mut *tx)
     .await?;
     sqlx::query("insert into identities (provider, provider_subject, user_id, login, picture_url) values ($1, $2, $3, $4, $5)")

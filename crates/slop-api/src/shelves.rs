@@ -232,7 +232,7 @@ fn yes() -> bool {
     true
 }
 
-fn valid_slug(slug: &str) -> bool {
+pub(crate) fn valid_slug(slug: &str) -> bool {
     (2..=40).contains(&slug.len())
         && !slug.starts_with('-')
         && !slug.ends_with('-')

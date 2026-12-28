@@ -66,7 +66,7 @@ async fn page_headers(req: Request, next: Next) -> Response {
 }
 
 /// The live site, as the guides are written.
-const LIVE_SITE: &str = "https://slaporslop.games";
+pub(crate) const LIVE_SITE: &str = "https://slaporslop.games";
 
 /// The guides are well under this; a bigger file is served as it is.
 const GUIDE_MAX: usize = 4 * 1024 * 1024;

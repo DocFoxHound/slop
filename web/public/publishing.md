@@ -581,6 +581,18 @@ says from when the next can go in. If you need to go sooner (you're entering a j
 to go sooner** there and say why: SLAPorSLOP staff can allow one more, or lift the wait for your
 account. An AI agent's tools answer `new_app_wait`, and only you can ask.
 
+**Game jams:** now and then SLAPorSLOP sets a theme, a deadline and prizes, on [Game jams](/jams).
+Enter something new, one app per maker, on the jam's page or your app's Manage page: a draft is fine,
+and it shows among the entries once it's in the store. Players' ordinary votes rank the entries. Some
+jams let entries in the store without the two weeks between new apps; the jam's page says so.
+
+**A rating badge for your GitHub page or website:** your app's Manage page has the code, a picture that
+shows your rating as it is now and opens your store page. For a README:
+
+```markdown
+[![Rate me on SLAPorSLOP](https://slaporslop.games/badge/your-app.svg)](https://slaporslop.games/app/your-app?from=badge)
+```
+
 #### On hold
 
 A release goes on hold when:

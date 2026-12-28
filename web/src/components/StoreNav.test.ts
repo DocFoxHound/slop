@@ -26,7 +26,7 @@ describe("storeSection", () => {
     expect(storeSection("/browse/tools", "", categories)).toBe("more");
     expect(storeSection("/browse/learning", "", categories)).toBe("more");
     expect(storeSection("/browse/tools/all", "", categories)).toBe("more");
-    for (const p of ["/upcoming", "/made-with-people", "/community", "/teams"]) expect(storeSection(p, "", categories)).toBe("more");
+    for (const p of ["/upcoming", "/made-with-people", "/community", "/teams", "/jams", "/jams/tiny"]) expect(storeSection(p, "", categories)).toBe("more");
     // "Everything" is search without words.
     expect(storeSection("/search", "", categories)).toBe("more");
     expect(storeSection("/search", "?sort=popular", categories)).toBe("more");

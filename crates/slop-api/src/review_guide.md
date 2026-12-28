@@ -298,6 +298,12 @@ let your admin decide, unless they told you to handle a kind of case yourself.
   `PATCH /v1/admin/teams/{slug}` with `name` or `about` and a `reason`. Fix the smallest thing
   that solves the problem; hiding a whole page is a moderation decision (reports).
 - The front page: `PUT /v1/admin/featured`; shelves under `/v1/admin/shelves`.
+- Game jams: `GET`/`POST /v1/admin/jams`, `PUT`/`DELETE /v1/admin/jams/{slug}`; a prize with
+  `PUT /v1/admin/jams/{slug}/entries/{app}` and `{"prize"}`; taking an entry out with
+  `POST .../entries/{app}/remove` and `{"reason"}` (its maker reads it, and it can't come back).
+  Publish a jam, give a prize or delete one only when your admin asked for exactly that.
+- Links SLAPorSLOP hands out, and what each brought: `GET`/`POST /v1/admin/campaigns`,
+  `DELETE /v1/admin/campaigns/{tag}`.
 - Terms and policies: `GET /v1/admin/legal`; `POST /v1/admin/legal/{kind}` with `{"summary",
   "body_md"}` publishes a new version with 15 days' notice. Only change legal text when your
   admin asked for exactly that change.

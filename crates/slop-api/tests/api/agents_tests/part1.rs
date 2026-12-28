@@ -2249,7 +2249,7 @@ async fn account_actions_wait_for_a_second_person_and_check_again_when_approved(
 // The admin MCP endpoint
 
 /// Every tool the admin MCP endpoint offers (agent.rs TOOLS).
-const ADMIN_TOOLS: [&str; 78] = [
+const ADMIN_TOOLS: [&str; 87] = [
     "slop_status",
     "review_guide",
     "review_queue",
@@ -2304,6 +2304,15 @@ const ADMIN_TOOLS: [&str; 78] = [
     "delete_shelf",
     "order_shelves",
     "hide_front_shelf",
+    "campaigns",
+    "create_campaign",
+    "delete_campaign",
+    "game_jams",
+    "create_jam",
+    "update_jam",
+    "delete_jam",
+    "set_jam_prize",
+    "remove_jam_entry",
     "app_of_the_month",
     "nominate_app_of_the_month",
     "vote_app_of_the_month",

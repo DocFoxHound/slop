@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { api } from "../api";
 import { FeaturedCarousel } from "../components/Featured";
 import { HotReel } from "../components/HotReel";
+import { JamNotice } from "../components/Jams";
 import { StoreFrame } from "../components/StoreNav";
 import { CategoryIcon } from "../components/StoreIcons";
 import { ErrorState, SectionHeader, Shelf } from "../components/ui";
@@ -127,6 +128,8 @@ export function Store() {
         </ul>
       </section>
       )}
+
+      <JamNotice />
 
       {featured.data && <FeaturedCarousel slides={featured.data} />}
 

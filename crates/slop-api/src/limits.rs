@@ -65,6 +65,8 @@ pub enum Action {
     NameChange,
     /// Asking SLAPorSLOP staff to put a new app in the store ahead of the wait (new_app_limit.rs).
     NewAppRequest,
+    /// Entering an app in a game jam (jams.rs).
+    JamEntry,
 }
 
 impl Action {
@@ -108,6 +110,7 @@ impl Action {
             Self::PlayerSearch => (200, HOUR),
             Self::NameChange => (5, DAY),
             Self::NewAppRequest => (5, DAY),
+            Self::JamEntry => (20, DAY),
         };
         (n, Duration::from_secs(secs))
     }
@@ -145,6 +148,7 @@ impl Action {
             Self::PlayerSearch => "player searches",
             Self::NameChange => "name changes",
             Self::NewAppRequest => "requests to put a new app in the store sooner",
+            Self::JamEntry => "jam entries",
         }
     }
 }

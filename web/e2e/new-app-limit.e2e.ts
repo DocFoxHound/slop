@@ -2,7 +2,7 @@
 // One new app in the store per maker every two weeks (crates/slop-api/src/new_app_limit.rs): staff
 // set the days, a maker's second new app waits, they ask to go sooner from their publishing pages,
 // staff allow one more, and it goes in. The seed switches the limit off for every other test
-// (e2e_server/seed.rs); it's off again after this file. The apps are Cleo's, and leave the store.
+// (e2e_server/seed.rs); it's off again after this file. The apps are Bo's, and leave the store.
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 
@@ -30,9 +30,9 @@ async function axe(page: Page) {
 }
 
 test("a maker's second new app waits, they ask staff from their pages, and staff allow it", async ({ browser }) => {
-  await draftApp(first, "Pace One", { who: "client", stage: "coming_soon" });
-  await draftApp(second, "Pace Two", { who: "client", stage: "coming_soon" });
-  await list(first, "client");
+  await draftApp(first, "Pace One", { who: "maker2", stage: "coming_soon" });
+  await draftApp(second, "Pace Two", { who: "maker2", stage: "coming_soon" });
+  await list(first, "maker2");
 
   // Staff set the wait on the front page's tab.
   const admin = await newPage(browser);
@@ -47,7 +47,7 @@ test("a maker's second new app waits, they ask staff from their pages, and staff
 
   // The second app can't go in yet: its Manage page says so, and leads to asking.
   const maker = await newPage(browser);
-  await signIn(maker, "client");
+  await signIn(maker, "maker2");
   await maker.goto(`/publish/${second}/manage`);
   const step = maker.getByRole("region", { name: "Not in the store yet" });
   await expect(step).toContainText("Each maker puts one new app in the store every 14 days, and you put Pace One in on");
@@ -72,9 +72,9 @@ test("a maker's second new app waits, they ask staff from their pages, and staff
   // Staff find it in the review queue, and allow one more from its card.
   await admin.goto(inbox("newapps"));
   const row = inboxRow(admin, `The jam ends on Friday (${t}).`);
-  await expect(row).toContainText("Cleo Client");
+  await expect(row).toContainText("Bo Builder");
   await expect(row).toContainText(/waits 14 more days/i);
-  await row.getByRole("link", { name: /Cleo Client/ }).click();
+  await row.getByRole("link", { name: /Bo Builder/ }).click();
   await expect(admin.getByText(/Their last new app was Pace One, on/)).toBeVisible();
   await axe(admin);
   await admin.getByRole("button", { name: "Allow one more now" }).click();

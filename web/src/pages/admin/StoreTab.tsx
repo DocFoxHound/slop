@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The store for staff: the beta's invite code for going public (invites.rs), the wait between a
-// maker's new apps (new_app_limit.rs, NewApps.tsx), the front page's Featured carousel
+// maker's new apps (new_app_limit.rs, NewApps.tsx), game jams (jams.rs, JamsEditor.tsx), the links
+// SLAPorSLOP hands out (campaigns.rs, Campaigns.tsx), the front page's Featured carousel
 // (featured.rs), shelves staff make (shelves.rs), and hiding the automatic shelves. Every change
 // is in the audit log.
 
@@ -11,6 +12,8 @@ import { api, ApiError, type AdminFeatured, type AdminPublishInvite, type AdminS
 import { formatDate } from "../../format";
 import { ErrorState, Loading } from "../../components/ui";
 import { useLoad } from "../../hooks";
+import { CampaignsEditor } from "./Campaigns";
+import { JamsEditor } from "./JamsEditor";
 import { NewAppLimitEditor } from "./NewApps";
 import { ActionMessages, useAction } from "./shared";
 
@@ -19,6 +22,8 @@ export function StoreTab() {
     <>
       <PublishInviteEditor />
       <NewAppLimitEditor />
+      <JamsEditor />
+      <CampaignsEditor />
       <FeaturedEditor />
       <ShelvesEditor />
     </>

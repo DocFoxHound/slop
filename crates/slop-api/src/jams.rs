@@ -1,0 +1,814 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Game jams (decided 2026-12-28): SLAPorSLOP sets a theme, the dates and the prizes; makers make
+//! something and enter it; players decide.
+//!
+//! - **Staff make a jam** (Admin → Store) and publish it when it's ready. Everyone then sees its
+//!   dates, rules and prizes; the theme stays hidden until it starts, so nobody has a head start.
+//! - **Entering:** while the jam runs, a maker enters one of their own apps: one that wasn't in
+//!   the store when the jam started, one per maker per jam, and not a dedicated server. A draft
+//!   may enter, but only an app in the store shows, so it goes in like any other (its release
+//!   checked, its maker's agreement, everything). They can take it out until the jam ends.
+//! - **The entries** are ordinary store pages, ranked by their rating (votes.rs), so the votes
+//!   are the ones that count everywhere, from people who played. An 18+ entry shows only to those
+//!   who see 18+ apps.
+//! - **Prizes** are staff's to give (`jam_entries.prize`); the maker is told. Paying them is done
+//!   outside SLAPorSLOP.
+//! - **The wait between new apps** (new_app_limit.rs) holds for entries too, unless staff let the
+//!   jam's entries skip it (`skip_wait`): then one app per maker goes in without waiting, and the
+//!   next waits from it as usual. An entry taken out stays on record (`gone_at`), so swapping it
+//!   for another doesn't skip the wait twice.
+
+use axum::{
+    Json, Router,
+    extract::{Path, State},
+    http::HeaderMap,
+    routing::{get, post, put},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::QueryBuilder;
+use time::{OffsetDateTime, UtcOffset, macros::format_description};
+use uuid::Uuid;
+
+use crate::{
+    AppState, admin,
+    admin_web::AdminUser,
+    auth::session::{CurrentUser, MaybeUser},
+    catalog::{self, AppSummary, validate_text},
+    error::{ApiError, ApiResult},
+    limits,
+    notify::{self, Notice},
+    policy::ViewerPolicy,
+    shelves::valid_slug,
+    staff::Perm,
+};
+
+const MAX_PRIZES: usize = 20;
+/// Entries a jam's page shows.
+const MAX_SHOWN: i64 = 500;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/jams", get(list))
+        .route("/jams/{slug}", get(one))
+        .route("/jams/{slug}/entry", post(enter).delete(leave))
+        .route("/admin/jams", get(admin_list).post(create))
+        .route("/admin/jams/{slug}", put(update).delete(remove))
+        .route("/admin/jams/{slug}/entries/{app}", put(set_prize))
+        .route(
+            "/admin/jams/{slug}/entries/{app}/remove",
+            post(remove_entry),
+        )
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Phase {
+    Upcoming,
+    Running,
+    Ended,
+}
+
+fn phase(starts: OffsetDateTime, ends: OffsetDateTime) -> Phase {
+    let now = OffsetDateTime::now_utc();
+    if now < starts {
+        Phase::Upcoming
+    } else if now < ends {
+        Phase::Running
+    } else {
+        Phase::Ended
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct Jam {
+    id: Uuid,
+    slug: String,
+    title: String,
+    theme: String,
+    about: String,
+    rules: String,
+    prizes: Vec<String>,
+    starts_at: OffsetDateTime,
+    ends_at: OffsetDateTime,
+    published: bool,
+    skip_wait: bool,
+}
+
+const JAM: &str = "select id, slug, title, theme, about, rules, prizes, starts_at, ends_at, published, skip_wait from jams";
+
+/// A jam everyone may see.
+async fn published(conn: &mut sqlx::PgConnection, slug: &str) -> ApiResult<Jam> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{JAM} where slug = $1 and published"
+    )))
+    .bind(slug)
+    .fetch_optional(conn)
+    .await?
+    .ok_or(ApiError::NotFound)
+}
+
+// ---------------------------------------------------------------------------------------------
+// What everyone sees
+
+#[derive(Serialize)]
+struct JamSummary {
+    slug: String,
+    title: String,
+    /// Null until it starts.
+    theme: Option<String>,
+    phase: Phase,
+    #[serde(with = "time::serde::rfc3339")]
+    starts_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    ends_at: OffsetDateTime,
+    /// Entries in the store.
+    entries: i64,
+    prizes: Vec<String>,
+}
+
+impl JamSummary {
+    fn new(jam: &Jam, entries: i64) -> Self {
+        let phase = phase(jam.starts_at, jam.ends_at);
+        Self {
+            slug: jam.slug.clone(),
+            title: jam.title.clone(),
+            theme: (phase != Phase::Upcoming).then(|| jam.theme.clone()),
+            phase,
+            starts_at: jam.starts_at,
+            ends_at: jam.ends_at,
+            entries,
+            prizes: jam.prizes.clone(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Jams {
+    /// The running ones first (the one ending soonest first), then the next to start, then the
+    /// ones that ended, newest first.
+    jams: Vec<JamSummary>,
+}
+
+/// Appends `join … where …` for a jam's entries that this viewer sees. `a` is `apps`, `e` the entry.
+fn push_entries(
+    qb: &mut QueryBuilder<sqlx::Postgres>,
+    state: &AppState,
+    policy: ViewerPolicy,
+    jam: Uuid,
+) {
+    qb.push(" join jam_entries e on e.app_id = a.id where e.gone_at is null and e.jam_id = ")
+        .push_bind(jam)
+        .push(" and ");
+    catalog::push_store_visible(qb, state.config.catalog, policy);
+}
+
+async fn list(
+    State(state): State<AppState>,
+    MaybeUser(user): MaybeUser,
+    headers: HeaderMap,
+) -> ApiResult<Json<Jams>> {
+    let policy = ViewerPolicy::resolve(&state.db, &state.config, user.as_ref(), &headers).await?;
+    let rows: Vec<Jam> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{JAM} where published
+         order by case when now() >= ends_at then 2 when now() >= starts_at then 0 else 1 end,
+                  case when now() >= ends_at then null when now() >= starts_at then ends_at else starts_at end,
+                  ends_at desc
+         limit 100"
+    )))
+    .fetch_all(&state.db)
+    .await?;
+    let mut jams = Vec::new();
+    for jam in &rows {
+        let mut qb = QueryBuilder::new("select count(*) from apps a");
+        push_entries(&mut qb, &state, policy, jam.id);
+        let entries: i64 = qb.build_query_scalar().fetch_one(&state.db).await?;
+        jams.push(JamSummary::new(jam, entries));
+    }
+    Ok(Json(Jams { jams }))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct Entry {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    app: AppSummary,
+    /// What it won.
+    prize: Option<String>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct OwnApp {
+    slug: String,
+    title: String,
+    /// In the store, so it shows among the entries.
+    in_store: bool,
+}
+
+/// The signed-in maker's side of a jam.
+#[derive(Serialize)]
+struct Mine {
+    /// What they entered.
+    entry: Option<OwnApp>,
+    /// Their apps that can enter now. Empty once they've entered, and outside the jam's dates.
+    can_enter: Vec<OwnApp>,
+}
+
+#[derive(Serialize)]
+struct JamPage {
+    #[serde(flatten)]
+    jam: JamSummary,
+    about: String,
+    rules: String,
+    /// One entry per maker goes in the store without the wait between new apps.
+    skip_wait: bool,
+    /// Winners first, then by rating, by how many voted, and the first to enter.
+    apps: Vec<Entry>,
+    /// Null when signed out.
+    mine: Option<Mine>,
+}
+
+/// SQL: app `a` belongs to $1 and can enter jam `j`: not in the store before the jam started, not
+/// a dedicated server, not taken down, and not one staff took out of this jam.
+const CAN_ENTER: &str = "a.maker_id = $1 and a.status <> 'delisted' and a.branch_kind is distinct from 'server'
+    and (a.new_listing_at is null or a.new_listing_at >= j.starts_at)
+    and not exists (select 1 from jam_entries out where out.jam_id = j.id and out.app_id = a.id and out.gone_by = 'staff')";
+
+const IN_STORE: &str = "(a.status = 'listed' and a.visibility = 'public')";
+
+async fn load_mine(conn: &mut sqlx::PgConnection, jam: &Jam, user_id: Uuid) -> sqlx::Result<Mine> {
+    let entry: Option<OwnApp> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "select a.slug, a.title, {IN_STORE} as in_store from jam_entries e join apps a on a.id = e.app_id
+         where e.jam_id = $2 and a.maker_id = $1 and e.gone_at is null order by e.entered_at limit 1"
+    )))
+    .bind(user_id)
+    .bind(jam.id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let can_enter = if entry.is_none() && phase(jam.starts_at, jam.ends_at) == Phase::Running {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "select a.slug, a.title, {IN_STORE} as in_store from apps a join jams j on j.id = $2
+             where {CAN_ENTER} order by a.created_at desc limit 100"
+        )))
+        .bind(user_id)
+        .bind(jam.id)
+        .fetch_all(&mut *conn)
+        .await?
+    } else {
+        Vec::new()
+    };
+    Ok(Mine { entry, can_enter })
+}
+
+async fn page(
+    state: &AppState,
+    user: Option<&CurrentUser>,
+    headers: &HeaderMap,
+    slug: &str,
+) -> ApiResult<Json<JamPage>> {
+    let policy = ViewerPolicy::resolve(&state.db, &state.config, user, headers).await?;
+    let mut conn = state.db.acquire().await?;
+    let jam = published(&mut conn, slug).await?;
+    let mut qb = QueryBuilder::new("select * from (");
+    catalog::push_summary_columns_with(
+        &mut qb,
+        &state.config,
+        ", e.prize, e.entered_at as jam_entered_at",
+    );
+    push_entries(&mut qb, state, policy, jam.id);
+    qb.push(
+        ") shown order by (prize is null), not_slop_percent desc nulls last, vote_count desc, jam_entered_at limit ",
+    )
+    .push_bind(MAX_SHOWN);
+    let apps: Vec<Entry> = qb.build_query_as().fetch_all(&mut *conn).await?;
+    let mine = match user {
+        Some(user) => Some(load_mine(&mut conn, &jam, user.id).await?),
+        None => None,
+    };
+    Ok(Json(JamPage {
+        jam: JamSummary::new(&jam, apps.len() as i64),
+        about: jam.about,
+        rules: jam.rules,
+        skip_wait: jam.skip_wait,
+        apps,
+        mine,
+    }))
+}
+
+async fn one(
+    State(state): State<AppState>,
+    MaybeUser(user): MaybeUser,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> ApiResult<Json<JamPage>> {
+    page(&state, user.as_ref(), &headers, &slug).await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Makers
+
+fn person_only(user: &CurrentUser) -> ApiResult<()> {
+    if user.agent.is_some() {
+        return Err(ApiError::Refused(
+            "Entering a jam is for the maker, signed in on SLAPorSLOP: an AI agent can't. Tell your maker to enter from the jam's page.",
+        ));
+    }
+    Ok(())
+}
+
+/// The jam while it takes entries, with the maker's row held: one entry each, whatever arrives
+/// at once.
+async fn running(tx: &mut sqlx::PgConnection, user: &CurrentUser, slug: &str) -> ApiResult<Jam> {
+    sqlx::query("select 1 from users where id = $1 for update")
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    let jam = published(tx, slug).await?;
+    match phase(jam.starts_at, jam.ends_at) {
+        Phase::Running => Ok(jam),
+        Phase::Upcoming => Err(ApiError::Conflict("This jam hasn't started yet.".into())),
+        Phase::Ended => Err(ApiError::Conflict("This jam has ended.".into())),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EnterBody {
+    /// The maker's app: its slug.
+    app: String,
+}
+
+async fn enter(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+    Json(b): Json<EnterBody>,
+) -> ApiResult<Json<JamPage>> {
+    person_only(&user)?;
+    limits::check(&state, user.id, limits::Action::JamEntry)?;
+    let mut tx = state.db.begin().await?;
+    let jam = running(&mut tx, &user, &slug).await?;
+    let app: Option<(Uuid, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "select a.id, ({CAN_ENTER}) from apps a join jams j on j.id = $2
+         where a.slug = $3 and a.maker_id = $1"
+    )))
+    .bind(user.id)
+    .bind(jam.id)
+    .bind(b.app.trim())
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((app_id, allowed)) = app else {
+        return Err(ApiError::invalid("app", "choose one of your own apps"));
+    };
+    let mine = load_mine(&mut tx, &jam, user.id).await?;
+    if let Some(entry) = mine.entry {
+        if entry.slug == b.app.trim() {
+            tx.commit().await?;
+            return page(&state, Some(&user), &headers, &slug).await;
+        }
+        return Err(ApiError::Conflict(format!(
+            "You entered {}: one entry per maker. Take it out first to enter another.",
+            entry.title
+        )));
+    }
+    if !allowed {
+        return Err(ApiError::invalid(
+            "app",
+            "that app can't enter this jam: entries are new apps that weren't in the store before it started",
+        ));
+    }
+    sqlx::query(
+        "insert into jam_entries (jam_id, app_id) values ($1, $2)
+         on conflict (jam_id, app_id) do update set gone_at = null, gone_by = null, entered_at = now()",
+    )
+    .bind(jam.id)
+    .bind(app_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    page(&state, Some(&user), &headers, &slug).await
+}
+
+/// The maker takes their entry out. It stays in the store.
+async fn leave(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> ApiResult<Json<JamPage>> {
+    person_only(&user)?;
+    let mut tx = state.db.begin().await?;
+    let jam = running(&mut tx, &user, &slug).await?;
+    sqlx::query(
+        "update jam_entries e set gone_at = now(), gone_by = 'maker', prize = null
+         from apps a where a.id = e.app_id and a.maker_id = $2 and e.jam_id = $1 and e.gone_at is null",
+    )
+    .bind(jam.id)
+    .bind(user.id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    page(&state, Some(&user), &headers, &slug).await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Staff
+
+#[derive(Serialize, sqlx::FromRow)]
+struct AdminEntry {
+    slug: String,
+    title: String,
+    maker_id: Uuid,
+    maker: String,
+    in_store: bool,
+    #[serde(with = "time::serde::rfc3339")]
+    entered_at: OffsetDateTime,
+    prize: Option<String>,
+}
+
+#[derive(Serialize)]
+struct AdminJam {
+    slug: String,
+    title: String,
+    theme: String,
+    about: String,
+    rules: String,
+    prizes: Vec<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    starts_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    ends_at: OffsetDateTime,
+    published: bool,
+    skip_wait: bool,
+    phase: Phase,
+    entries: Vec<AdminEntry>,
+}
+
+#[derive(Serialize)]
+struct AdminJams {
+    jams: Vec<AdminJam>,
+}
+
+async fn load_admin(state: &AppState) -> ApiResult<Json<AdminJams>> {
+    let rows: Vec<Jam> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{JAM} order by starts_at desc, slug"
+    )))
+    .fetch_all(&state.db)
+    .await?;
+    let mut jams = Vec::new();
+    for j in rows {
+        let entries = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "select a.slug, a.title, u.id as maker_id, u.display_name as maker, {IN_STORE} as in_store,
+                    e.entered_at, e.prize
+             from jam_entries e join apps a on a.id = e.app_id join users u on u.id = a.maker_id
+             where e.jam_id = $1 and e.gone_at is null order by e.entered_at"
+        )))
+        .bind(j.id)
+        .fetch_all(&state.db)
+        .await?;
+        jams.push(AdminJam {
+            phase: phase(j.starts_at, j.ends_at),
+            slug: j.slug,
+            title: j.title,
+            theme: j.theme,
+            about: j.about,
+            rules: j.rules,
+            prizes: j.prizes,
+            starts_at: j.starts_at,
+            ends_at: j.ends_at,
+            published: j.published,
+            skip_wait: j.skip_wait,
+            entries,
+        });
+    }
+    Ok(Json(AdminJams { jams }))
+}
+
+async fn admin_list(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> ApiResult<Json<AdminJams>> {
+    load_admin(&state).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JamBody {
+    /// Its address (`/jams/{slug}`). Only when creating.
+    slug: Option<String>,
+    title: String,
+    theme: String,
+    #[serde(default)]
+    about: String,
+    #[serde(default)]
+    rules: String,
+    /// The first prize first.
+    #[serde(default)]
+    prizes: Vec<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    starts_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    ends_at: OffsetDateTime,
+    #[serde(default)]
+    published: bool,
+    #[serde(default)]
+    skip_wait: bool,
+}
+
+/// Writes a jam's fields; returns what the audit log keeps.
+async fn write(tx: &mut sqlx::PgConnection, id: Uuid, b: &JamBody) -> ApiResult<serde_json::Value> {
+    let one_line = |field: &'static str, value: &str, max: usize| -> ApiResult<String> {
+        let value = validate_text(field, value, max, false)?;
+        if value.contains(['\n', '\r']) {
+            return Err(ApiError::invalid(field, "keep it to one line"));
+        }
+        Ok(value)
+    };
+    let title = one_line("title", &b.title, 80)?;
+    let theme = one_line("theme", &b.theme, 200)?;
+    let about = validate_text("about", &b.about, 6000, true)?;
+    let rules = validate_text("rules", &b.rules, 6000, true)?;
+    if b.prizes.len() > MAX_PRIZES {
+        return Err(ApiError::invalid(
+            "prizes",
+            format!("at most {MAX_PRIZES} prizes"),
+        ));
+    }
+    let prizes = b
+        .prizes
+        .iter()
+        .map(|p| one_line("prizes", p, 200))
+        .collect::<ApiResult<Vec<_>>>()?;
+    if b.ends_at <= b.starts_at {
+        return Err(ApiError::invalid(
+            "ends_at",
+            "it has to end after it starts",
+        ));
+    }
+    sqlx::query(
+        "update jams set title = $2, theme = $3, about = $4, rules = $5, prizes = $6, starts_at = $7,
+                ends_at = $8, published = $9, skip_wait = $10, updated_at = now()
+         where id = $1",
+    )
+    .bind(id)
+    .bind(&title)
+    .bind(&theme)
+    .bind(&about)
+    .bind(&rules)
+    .bind(&prizes)
+    .bind(b.starts_at)
+    .bind(b.ends_at)
+    .bind(b.published)
+    .bind(b.skip_wait)
+    .execute(tx)
+    .await?;
+    let time = |at: OffsetDateTime| {
+        at.to_offset(UtcOffset::UTC)
+            .format(format_description!(
+                "[year]-[month]-[day] [hour]:[minute] UTC"
+            ))
+            .unwrap_or_default()
+    };
+    Ok(json!({
+        "title": title, "theme": theme, "starts_at": time(b.starts_at), "ends_at": time(b.ends_at),
+        "prizes": prizes, "published": b.published, "skip_wait": b.skip_wait,
+    }))
+}
+
+async fn create(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    Json(b): Json<JamBody>,
+) -> ApiResult<Json<AdminJams>> {
+    admin.need(Perm::Review)?;
+    let slug = b.slug.as_deref().unwrap_or("").trim();
+    if !valid_slug(slug) {
+        return Err(ApiError::invalid(
+            "slug",
+            "2 to 40 lowercase letters, digits and single dashes",
+        ));
+    }
+    let id = Uuid::now_v7();
+    let mut tx = state.db.begin().await?;
+    // Unpublished and with stand-ins until `write`, in the same transaction.
+    let made = sqlx::query(
+        "insert into jams (id, slug, title, theme, starts_at, ends_at, created_by)
+         values ($1, $2, '-', '-', now(), now() + interval '1 day', $3) on conflict (slug) do nothing",
+    )
+    .bind(id)
+    .bind(slug)
+    .bind(admin.user_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if made == 0 {
+        return Err(ApiError::invalid(
+            "slug",
+            "there's already a jam at that address",
+        ));
+    }
+    let detail = write(&mut tx, id, &b).await?;
+    admin::audit(
+        &mut tx,
+        &admin.actor,
+        "jam.created",
+        &format!("jam {slug}"),
+        detail,
+    )
+    .await
+    .map_err(ApiError::Internal)?;
+    tx.commit().await?;
+    load_admin(&state).await
+}
+
+async fn update(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    Path(slug): Path<String>,
+    Json(b): Json<JamBody>,
+) -> ApiResult<Json<AdminJams>> {
+    admin.need(Perm::Review)?;
+    if b.slug.as_deref().is_some_and(|s| s != slug) {
+        return Err(ApiError::invalid("slug", "a jam's address can't change"));
+    }
+    let mut tx = state.db.begin().await?;
+    let id = locked(&mut tx, &slug).await?;
+    let detail = write(&mut tx, id, &b).await?;
+    admin::audit(
+        &mut tx,
+        &admin.actor,
+        "jam.changed",
+        &format!("jam {slug}"),
+        detail,
+    )
+    .await
+    .map_err(ApiError::Internal)?;
+    tx.commit().await?;
+    load_admin(&state).await
+}
+
+async fn locked(tx: &mut sqlx::PgConnection, slug: &str) -> ApiResult<Uuid> {
+    sqlx::query_scalar("select id from jams where slug = $1 for update")
+        .bind(slug)
+        .fetch_optional(tx)
+        .await?
+        .ok_or(ApiError::NotFound)
+}
+
+/// Removes a jam and its list of entries. The apps stay in the store.
+async fn remove(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    Path(slug): Path<String>,
+) -> ApiResult<Json<AdminJams>> {
+    admin.need(Perm::Review)?;
+    let mut tx = state.db.begin().await?;
+    let id = locked(&mut tx, &slug).await?;
+    let entries: i64 = sqlx::query_scalar(
+        "select count(*) from jam_entries where jam_id = $1 and gone_at is null",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query("delete from jams where id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    admin::audit(
+        &mut tx,
+        &admin.actor,
+        "jam.removed",
+        &format!("jam {slug}"),
+        json!({ "entries": entries }),
+    )
+    .await
+    .map_err(ApiError::Internal)?;
+    tx.commit().await?;
+    load_admin(&state).await
+}
+
+/// An entry in the jam, held: (jam title, app, its title, maker, prize).
+async fn entry(
+    tx: &mut sqlx::PgConnection,
+    slug: &str,
+    app: &str,
+) -> ApiResult<(Uuid, String, Uuid, String, Uuid, Option<String>)> {
+    sqlx::query_as(
+        "select j.id, j.title, a.id, a.title, a.maker_id, e.prize
+         from jam_entries e join jams j on j.id = e.jam_id join apps a on a.id = e.app_id
+         where j.slug = $1 and a.slug = $2 and e.gone_at is null for update of e",
+    )
+    .bind(slug)
+    .bind(app)
+    .fetch_optional(tx)
+    .await?
+    .ok_or(ApiError::NotFound)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrizeBody {
+    /// "First place". Null or empty: nothing.
+    prize: Option<String>,
+}
+
+async fn set_prize(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    Path((slug, app)): Path<(String, String)>,
+    Json(b): Json<PrizeBody>,
+) -> ApiResult<Json<AdminJams>> {
+    admin.need(Perm::Review)?;
+    let prize = validate_text("prize", b.prize.as_deref().unwrap_or(""), 80, true)?;
+    if prize.contains(['\n', '\r']) {
+        return Err(ApiError::invalid("prize", "keep it to one line"));
+    }
+    let prize = (!prize.is_empty()).then_some(prize);
+    let mut tx = state.db.begin().await?;
+    let (jam_id, jam, app_id, title, maker, before) = entry(&mut tx, &slug, &app).await?;
+    if before != prize {
+        sqlx::query("update jam_entries set prize = $3 where jam_id = $1 and app_id = $2")
+            .bind(jam_id)
+            .bind(app_id)
+            .bind(&prize)
+            .execute(&mut *tx)
+            .await?;
+        if let Some(prize) = &prize {
+            notify::send(
+                &mut tx,
+                Notice {
+                    user_id: maker,
+                    category: "apps",
+                    title: format!("{title} won in {jam}: {prize}"),
+                    body: "Congratulations! SLAPorSLOP staff will be in touch if there's something to send you.".into(),
+                    link: format!("/jams/{slug}"),
+                    collapse_key: Some(format!("jam-prize:{jam_id}")),
+                },
+            )
+            .await?;
+        }
+        admin::audit(
+            &mut tx,
+            &admin.actor,
+            "jam.prize",
+            &app,
+            json!({ "jam": slug, "prize": prize, "before": before }),
+        )
+        .await
+        .map_err(ApiError::Internal)?;
+    }
+    tx.commit().await?;
+    load_admin(&state).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoveBody {
+    /// Why, for the maker.
+    reason: String,
+}
+
+/// Staff take an entry out of the jam: it breaks the jam's rules. Its store page isn't touched,
+/// and it can't enter this jam again.
+async fn remove_entry(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    Path((slug, app)): Path<(String, String)>,
+    Json(b): Json<RemoveBody>,
+) -> ApiResult<Json<AdminJams>> {
+    admin.need(Perm::Review)?;
+    let reason = validate_text("reason", &b.reason, 1000, false)?;
+    let mut tx = state.db.begin().await?;
+    let (jam_id, jam, app_id, title, maker, _) = entry(&mut tx, &slug, &app).await?;
+    sqlx::query(
+        "update jam_entries set gone_at = now(), gone_by = 'staff', prize = null where jam_id = $1 and app_id = $2",
+    )
+    .bind(jam_id)
+    .bind(app_id)
+    .execute(&mut *tx)
+    .await?;
+    notify::send(
+        &mut tx,
+        Notice {
+            user_id: maker,
+            category: "apps",
+            title: format!("{title} is no longer in {jam}"),
+            body: format!("SLAPorSLOP staff took it out of the jam: {reason}\n\nIts store page isn't affected."),
+            link: format!("/jams/{slug}"),
+            collapse_key: None,
+        },
+    )
+    .await?;
+    admin::audit(
+        &mut tx,
+        &admin.actor,
+        "jam.entry_removed",
+        &app,
+        json!({ "jam": slug, "reason": reason }),
+    )
+    .await
+    .map_err(ApiError::Internal)?;
+    tx.commit().await?;
+    load_admin(&state).await
+}

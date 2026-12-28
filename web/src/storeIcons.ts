@@ -215,6 +215,12 @@ const SHAPES = {
     body(circle(9, 7.5, 3.4)),
     body("M3 20v-1.2A4.8 4.8 0 0 1 7.8 14h2.4a4.8 4.8 0 0 1 4.8 4.8V20"),
   ],
+  /** Game jams: a jar of slime jam, running over. */
+  jams: [
+    accent("M5.5 13.5c2-1.3 4.3 1 6.5 0s4.4-1.2 6.5 0V18a2.5 2.5 0 0 1-2.5 2.5H8A2.5 2.5 0 0 1 5.5 18Z"),
+    body("M7.5 7.5C6.2 8.4 5.5 9.4 5.5 11v7A2.5 2.5 0 0 0 8 20.5h8a2.5 2.5 0 0 0 2.5-2.5v-7c0-1.6-.7-2.6-2-3.5"),
+    line(rect(6.5, 3.5, 11, 4, 1.2)),
+  ],
   /** Publish your app: a slime arrow up out of a tray. */
   publish: [
     accentLine("M12 14.5V3.8M7.6 8.2 12 3.8l4.4 4.4"),

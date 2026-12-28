@@ -31,6 +31,7 @@ mod admin_tests;
 mod agents_tests;
 mod awards_tests;
 mod browser_games_tests;
+mod campaigns_tests;
 mod checks_tests;
 mod discover_tests;
 mod friends_search_tests;
@@ -40,6 +41,7 @@ mod history_tests;
 mod holds_tests;
 mod icons_tests;
 mod invites_tests;
+mod jams_tests;
 mod maker_stats_tests;
 mod messages_tests;
 mod money_tests;
@@ -53,6 +55,7 @@ mod publishing_tests;
 mod release_dates_tests;
 mod scan_server_tests;
 mod servers_tests;
+mod share_tests;
 mod store_tests;
 
 // ---------------------------------------------------------------------------------------------

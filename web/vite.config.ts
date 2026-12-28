@@ -45,7 +45,7 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { "/v1": { target: api, changeOrigin: false } },
+    proxy: { "/v1": { target: api, changeOrigin: false }, "/badge": { target: api, changeOrigin: false } },
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
   // The site a desktop app build is for (its SLOP_API_URL), for the page bar's address

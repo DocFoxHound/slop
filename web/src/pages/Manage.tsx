@@ -17,6 +17,7 @@ import { GameSigninPanel } from "../components/GameSigninPanel";
 import { BugReportsPanel, ReleaseFeedbackPanel } from "../components/BugReports";
 import { CommitStatusPanel } from "../components/CommitStatus";
 import { useInviteGate } from "../components/Invite";
+import { JamPanel } from "../components/Jams";
 import { AskStaffLink, daysText, newAppLimitChanged, useNewAppLimit, waitUntil } from "../components/NewAppLimit";
 import { HistoryPanel } from "../components/MakerHistory";
 import { NewsPanel } from "../components/News";
@@ -24,6 +25,7 @@ import { ErrorState, ExternalLink, Loading } from "../components/ui";
 import { formatDate, playsInBrowser } from "../format";
 import { useDocumentTitle, useLoad } from "../hooks";
 import { useSession } from "../session";
+import { RatingBadgePanel } from "../components/RatingBadge";
 import { DonationsPanel } from "../components/DonationsManage";
 import { RepoAccessPanel } from "../components/RepoToken";
 import { MakerFrame } from "../components/MakerFrame";
@@ -89,6 +91,7 @@ export function Manage() {
       <WaitingReleases slug={slug} waiting={m.waiting} browser={browser} onChanged={changed} />
       <div className="maker-cols">
         <div className="maker-main">
+          {!server && <JamPanel slug={slug} title={app.data.title} />}
           {browser ? <WherePlayGoes slug={slug} overview={m} /> : <ReleaseChoice slug={slug} overview={m} onChanged={changed} />}
           {/* Nothing is counted for a Private app or a dedicated server (crates/slop-api/src/history.rs). */}
           {!app.data.private && !server && <HistoryPanel slug={slug} />}
@@ -112,6 +115,7 @@ export function Manage() {
           ) : (
             <DonationsPanel slug={slug} />
           )}
+          {!app.data.private && !server && <RatingBadgePanel slug={slug} inStore={app.data.status === "listed"} />}
           {/* A dedicated server signs nobody in: its game does (crates/slop-api/src/game_signin.rs). */}
           {!server && <GameSigninPanel slug={slug} />}
           <RepoMove slug={slug} overview={m} browser={browser} onChanged={changed} />
