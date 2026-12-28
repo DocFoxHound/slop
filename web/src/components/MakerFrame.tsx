@@ -14,6 +14,7 @@ import { daysUntil, formatDate, playsInBrowser, releaseDateText, STAGE_LABEL } f
 import { useLoad } from "../hooks";
 import { AppIcon, appIconProps } from "./AppIcon";
 import { InviteNotice } from "./Invite";
+import { NewAppLimitNotice } from "./NewAppLimit";
 import { ListInStore } from "./PublishProgress";
 import { StoreIcon } from "./StoreIcons";
 
@@ -200,6 +201,8 @@ export function MakerFrame({
       </header>
       {/* While SLAPorSLOP is in beta, going public may need an invite code: said before Publish. */}
       <InviteNotice />
+      {/* One new app in the store every two weeks (new_app_limit.rs): while this draft waits, until when. */}
+      {app.status === "draft" && <NewAppLimitNotice app={app.slug} />}
       <StageBar
         app={app}
         canAdvance={can}

@@ -2106,6 +2106,73 @@ export interface PublishInvite {
 }
 
 /**
+ * One new app in the store per maker every `days` days (new_app_limit.rs), as the maker sees it:
+ * what their next one waits for, and their request to go sooner.
+ */
+export interface NewAppLimit {
+  /** Days between one new app and the next. 0: no limit. */
+  days: number;
+  /** The limit doesn't apply to this account: staff lifted it, or it's staff's own. */
+  lifted: boolean;
+  /**
+   * Putting it in the store takes their turn: a new app, or the one asked about when it hasn't gone
+   * in before and isn't a dedicated server.
+   */
+  counts: boolean;
+  /** What their next new app (or the one asked about) waits for. Null: it can go in now. */
+  wait: {
+    /** The app the wait counts from: their newest new app. */
+    slug: string;
+    title: string;
+    since: string;
+    until: string;
+  } | null;
+  /** While waiting: their latest request to go sooner, open or turned down. */
+  request: {
+    id: string;
+    reason: string;
+    created_at: string;
+    status: "open" | "declined";
+    /** Staff's answer. */
+    note: string | null;
+    decided_at: string | null;
+  } | null;
+  /** While waiting: when they may ask (again). Null: now, or a request is open. */
+  can_ask_at: string | null;
+}
+
+/** A maker asking staff to put a new app in the store ahead of the wait (new_app_limit.rs). */
+export interface NewAppRequest {
+  id: string;
+  user_id: string;
+  maker: string;
+  reason: string;
+  created_at: string;
+  /** Their apps in the store now. */
+  apps_in_store: number;
+  /** Earlier requests staff allowed, and turned down. */
+  allowed_before: number;
+  declined_before: number;
+  /** The app their wait counts from. Null: they could put one in now anyway. */
+  last_app: { slug: string; title: string; at: string } | null;
+  /** When their wait ends. */
+  until: string | null;
+}
+
+/** The wait between a maker's new apps, as staff see it (new_app_limit.rs). */
+export interface AdminNewAppLimit {
+  days: number;
+  updated_at: string;
+  /** Makers waiting for an answer, oldest first. */
+  requests: NewAppRequest[];
+  /** Accounts the limit is lifted for, newest first. */
+  lifted: Array<{ user_id: string; name: string; since: string }>;
+}
+
+/** Staff's answer: one more new app now, no limit for the account, or no. */
+export type NewAppAllow = "once" | "always" | "no";
+
+/**
  * The review queue's categories, counted (crates/slop-api/src/admin_web.rs `waiting`), the same
  * numbers as admin/queue.ts `boxCounts`. `legal` is null for staff who don't see legal requests.
  */
@@ -2125,6 +2192,7 @@ export interface AdminWaiting {
   approvals: number;
   ai: number;
   donations: number;
+  newapps: number;
   total: number;
 }
 
@@ -3827,6 +3895,16 @@ export const api = {
   /** Enters the invite code: 422 on `code` when it's wrong. */
   enterPublishInvite: (code: string) =>
     request<PublishInvite>("POST", "/v1/me/publish-invite", { code }),
+  /**
+   * The wait between a maker's new apps (new_app_limit.rs). `app`: one of their own, to ask about
+   * putting that one in the store (it never waits if it went in before).
+   */
+  newAppLimit: (app?: string) =>
+    request<NewAppLimit>("GET", `/v1/me/new-app-limit${app ? `?app=${encodeURIComponent(app)}` : ""}`),
+  /** Asks SLAPorSLOP staff to go sooner: 422 on `reason`; 409 when there's nothing to ask, or too soon. */
+  askNewApp: (reason: string) => request<NewAppLimit>("POST", "/v1/me/new-app-limit/request", { reason }),
+  /** Takes the open request back. */
+  withdrawNewAppRequest: () => request<NewAppLimit>("DELETE", "/v1/me/new-app-limit/request"),
   /** Puts a draft app in the store the first time (manage.rs `list_app`): the maker, signed in. */
   listApp: (slug: string) =>
     request<void>("POST", `/v1/apps/${encodeURIComponent(slug)}/list`),
@@ -3939,6 +4017,16 @@ export const api = {
     publishInvite: () => request<AdminPublishInvite>("GET", "/v1/admin/publish-invite"),
     setPublishInvite: (required: boolean, code: string, discord_url: string) =>
       request<AdminPublishInvite>("PUT", "/v1/admin/publish-invite", { required, code, discord_url }),
+    /** The wait between a maker's new apps (new_app_limit.rs): the days, who's asking, who has no limit. */
+    newAppLimit: () => request<AdminNewAppLimit>("GET", "/v1/admin/new-app-limit"),
+    /** 0 to 365 days; 0 switches the limit off. 422 on `days`. */
+    setNewAppLimit: (days: number) => request<AdminNewAppLimit>("PUT", "/v1/admin/new-app-limit", { days }),
+    /** Answers a maker's request; "no" needs a note (422 on `note`). The maker is told. */
+    answerNewAppRequest: (id: string, allow: NewAppAllow, note: string) =>
+      request<void>("POST", `/v1/admin/new-app-limit/requests/${encodeURIComponent(id)}`, { allow, note }),
+    /** The same for an account that hasn't asked; "no" puts the limit back. */
+    setAccountNewAppLimit: (userId: string, allow: NewAppAllow, note: string) =>
+      request<void>("PUT", `/v1/admin/users/${encodeURIComponent(userId)}/new-app-limit`, { allow, note }),
     /** App of the Month (awards.rs): a month's nominations, votes and winners. */
     awards: (month?: string) => request<AdminAwards>("GET", `/v1/admin/awards${query({ month })}`),
     nominateAward: (slug: string, note: string) =>

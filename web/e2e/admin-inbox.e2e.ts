@@ -22,11 +22,13 @@ async function counts(): Promise<Record<string, number>> {
   const ai = await ok("admin", "GET", "/v1/admin/ai-messages?status=open");
   const legal = await ok("admin", "GET", "/v1/admin/legal-requests");
   const holds = await ok("admin", "GET", "/v1/admin/donation-holds?show=open");
+  const newApps = await ok("admin", "GET", "/v1/admin/new-app-limit");
   return {
     "Releases on hold": q.releases.length,
     "Repository moves": q.changes.length,
     "Store pictures": q.media.length,
     "Apps to list": q.ready_to_list.length,
+    "New app requests": newApps.requests.length,
     "Re-scan flags": q.rescans.length,
     "People pages": q.portfolios.length,
     "People problems": q.problems.length,

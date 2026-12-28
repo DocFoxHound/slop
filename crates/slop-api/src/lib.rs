@@ -55,6 +55,7 @@ pub mod maker_stats;
 pub mod manage;
 pub mod media;
 pub mod moderation;
+pub mod new_app_limit;
 pub mod news;
 pub mod next_steps;
 pub mod notify;
@@ -319,6 +320,7 @@ pub fn router(state: AppState) -> anyhow::Result<Router> {
         .merge(votes::routes())
         .merge(featured::routes())
         .merge(invites::routes())
+        .merge(new_app_limit::routes())
         .merge(awards::routes())
         .merge(shelves::routes())
         .merge(foryou::routes())

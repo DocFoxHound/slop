@@ -13,6 +13,7 @@ import {
   api,
   ApiError,
   type AdminDonationHold,
+  type AdminNewAppLimit,
   type AdminQueue,
   type AiThreadSummary,
   type LegalRequest,
@@ -23,6 +24,7 @@ import { ErrorState, Loading } from "../../components/ui";
 import { formatDate } from "../../format";
 import { useLoad, type Loaded } from "../../hooks";
 import { HoldCard } from "./DonationHolds";
+import { NewAppRequestCard } from "./NewApps";
 import {
   BOX,
   BOXES,
@@ -66,6 +68,8 @@ export interface Waiting {
   ai: Loaded<AiThreadSummary[]>;
   legal: Loaded<LegalRequest[]>;
   holds: Loaded<AdminDonationHold[]>;
+  /** The wait between a maker's new apps, with who asks to go sooner (new_app_limit.rs). */
+  newApps: Loaded<AdminNewAppLimit>;
   data: InboxData;
   counts: Record<BoxKey, number | undefined>;
   /** Everything waiting; undefined until the queue has loaded. */
@@ -81,12 +85,14 @@ export function useWaiting(): Waiting {
   // the category isn't shown.
   const legal = useLoad(() => api.admin.legalRequests(), []);
   const holds = useLoad(() => api.admin.donationHolds("open"), []);
+  const newApps = useLoad(() => api.admin.newAppLimit(), []);
   const data: InboxData = {
     queue: queue.data,
     actions: actions.data,
     ai: ai.data,
     legal: legal.data,
     holds: holds.data,
+    newApps: newApps.data?.requests,
   };
   const counts = boxCounts(data);
   return {
@@ -95,6 +101,7 @@ export function useWaiting(): Waiting {
     ai,
     legal,
     holds,
+    newApps,
     data,
     counts,
     total: queue.data ? totalWaiting(counts) : undefined,
@@ -104,6 +111,7 @@ export function useWaiting(): Waiting {
       ai.reload();
       legal.reload();
       holds.reload();
+      newApps.reload();
     },
   };
 }
@@ -381,6 +389,22 @@ function quicksFor(box: BoxKey, key: string, d: InboxData): Quicks {
       return {
         approve: { label: "Approve", done: "Approved", run: () => api.admin.approveAction(key) },
         deny: { label: "Deny", done: "Turned down", run: () => api.admin.cancelAction(key) },
+      };
+    case "newapps":
+      // Lifting the wait for the account is on the card.
+      return {
+        approve: {
+          label: "Allow one",
+          done: "Allowed one more new app now for",
+          reason: { label: "Note for the maker (optional)", placeholder: "Optional", optional: true },
+          run: (note) => api.admin.answerNewAppRequest(key, "once", note),
+        },
+        deny: {
+          label: "Decline",
+          done: "Declined the request from",
+          reason: { label: "Why (the maker reads this)", placeholder: "Reason, shown to the maker" },
+          run: (note) => api.admin.answerNewAppRequest(key, "no", note),
+        },
       };
     case "donations": {
       const h = d.holds?.find((x) => x.id === key);
@@ -796,6 +820,10 @@ function ItemCard({
       return a
         ? list(<StaffActionCard a={a} approvalsRequired={waiting.data.actions!.approvals_required} onDone={done} />)
         : null;
+    }
+    case "newapps": {
+      const r = waiting.data.newApps?.find((x) => x.id === item);
+      return r ? <NewAppRequestCard request={r} days={waiting.newApps.data?.days ?? 0} onDone={done} /> : null;
     }
     case "donations": {
       const h = waiting.data.holds?.find((x) => x.id === item);

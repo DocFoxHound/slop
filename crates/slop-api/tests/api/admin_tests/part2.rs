@@ -1061,6 +1061,20 @@ fn tool_cases(ids: &ToolIds) -> Vec<(&'static str, Value, &'static str, &'static
             "review",
             &[],
         ),
+        ("new_app_limit", json!({}), "read", &[]),
+        ("set_new_app_limit", json!({ "days": 7 }), "review", &[]),
+        (
+            "answer_new_app_request",
+            json!({ "id": Uuid::now_v7().to_string(), "allow": "no", "note": "Two this week already." }),
+            "review",
+            &["id"],
+        ),
+        (
+            "set_account_new_app_limit",
+            json!({ "id": troll, "allow": "always", "note": "A jam host." }),
+            "review",
+            &["id"],
+        ),
         ("store_shelves", json!({}), "read", &[]),
         (
             "create_shelf",

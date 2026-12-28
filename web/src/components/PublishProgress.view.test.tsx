@@ -2,12 +2,14 @@
 // Publishing progress as the maker sees it: which lists of files or checks fold away. A download's
 // files that weren't checked show open, as they always did; a browser game's checks that a test
 // setup doesn't make fold away with the rest.
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { fireEvent } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { api, type Release, type ReleaseFile } from "../api";
+import { api, ApiError, type NewAppLimit, type Release, type ReleaseFile } from "../api";
+import { formatDate } from "../format";
+import { waitUntil } from "./NewAppLimit";
 import { PublishProgress } from "./PublishProgress";
 
 afterEach(() => {
@@ -16,6 +18,9 @@ afterEach(() => {
 });
 
 const server = { scanning: false, maker_signatures_required: false };
+
+/** The wait between this maker's new apps (new_app_limit.rs): none running, limit off. */
+const noLimit: NewAppLimit = { days: 0, lifted: false, counts: true, wait: null, request: null, can_ask_at: null };
 
 const file = (over: Partial<ReleaseFile> = {}): ReleaseFile => ({
   platform: "windows",
@@ -102,6 +107,7 @@ describe("Publishing progress's lists", () => {
   });
 
   it("puts a draft with a published release in the store from its last step, after asking", async () => {
+    vi.spyOn(api, "newAppLimit").mockResolvedValue(noLimit);
     const list = vi.spyOn(api, "listApp").mockResolvedValue(undefined);
     const onListed = vi.fn();
     render(
@@ -123,6 +129,8 @@ describe("Publishing progress's lists", () => {
     expect(confirm.textContent).toContain("Taking it out again is for SLAPorSLOP staff.");
     // No checkbox and no signing in again: one press.
     expect(confirm.querySelector("input")).toBeNull();
+    // No limit on new apps: nothing about a turn.
+    expect(confirm.textContent).not.toContain("one new app");
     fireEvent.click(screen.getByRole("button", { name: "Yes, put it in the store" }));
     expect(list).toHaveBeenCalledWith("game");
     expect(await screen.findByText("It's in the store.")).toBeTruthy();
@@ -130,10 +138,67 @@ describe("Publishing progress's lists", () => {
   });
 
   it("shows why it can't go in the store when the server says so", async () => {
-    vi.spyOn(api, "listApp").mockRejectedValue(new (await import("../api")).ApiError(409, "conflict", "Its new pictures are waiting for review."));
+    vi.spyOn(api, "newAppLimit").mockResolvedValue(noLimit);
+    vi.spyOn(api, "listApp").mockRejectedValue(new ApiError(409, "conflict", "Its new pictures are waiting for review."));
     show([release({ status: "approved", status_reason: undefined, files: [] })]);
     fireEvent.click(screen.getByRole("button", { name: "Put it in the store…" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, put it in the store" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Its new pictures are waiting for review.");
+  });
+
+  const approved = () => [release({ status: "approved", status_reason: undefined, files: [] })];
+  const wait = { slug: "harbour", title: "Harbour", since: "2026-12-28T09:30:00Z", until: "2027-01-11T09:30:00Z" };
+
+  it("says it's the maker's one new app for the period before they put it in", async () => {
+    const limit = vi.spyOn(api, "newAppLimit").mockResolvedValue({ ...noLimit, days: 14 });
+    show(approved());
+    await waitFor(() => expect(limit).toHaveBeenCalledWith("game"));
+    fireEvent.click(await screen.findByRole("button", { name: "Put it in the store…" }));
+    const confirm = screen.getByRole("group", { name: "Put it in the store" });
+    await waitFor(() =>
+      expect(confirm.textContent).toContain(
+        "It's your one new app for the next 14 days: another new app of yours can go in after that. Releases and updates never wait.",
+      ),
+    );
+  });
+
+  it("doesn't say so of what doesn't take a turn: a dedicated server, or an account with no wait", async () => {
+    const limit = vi.spyOn(api, "newAppLimit").mockResolvedValue({ ...noLimit, days: 14, counts: false });
+    show(approved());
+    await waitFor(() => expect(limit).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole("button", { name: "Put it in the store…" }));
+    expect(screen.getByRole("group", { name: "Put it in the store" }).textContent).not.toContain("one new app");
+    cleanup();
+
+    limit.mockResolvedValue({ ...noLimit, days: 14, lifted: true });
+    show(approved());
+    await waitFor(() => expect(limit).toHaveBeenCalledTimes(2));
+    fireEvent.click(await screen.findByRole("button", { name: "Put it in the store…" }));
+    expect(screen.getByRole("group", { name: "Put it in the store" }).textContent).not.toContain("one new app");
+  });
+
+  it("says when it can go in while the maker's last new app is too recent, and where to ask", async () => {
+    vi.spyOn(api, "newAppLimit").mockResolvedValue({ ...noLimit, days: 14, wait });
+    show(approved());
+    const says = await screen.findByText(`It can go in the store from ${waitUntil(wait.until)}.`);
+    expect(says.parentElement!.textContent).toBe(
+      `It can go in the store from ${waitUntil(wait.until)}. Each maker puts one new app in the store every 14 days, and you put Harbour in on ${formatDate(wait.since)}. To go sooner, ask SLAPorSLOP staff.`,
+    );
+    // Nothing to press that would only be refused; asking is one link away.
+    expect(screen.queryByRole("button", { name: "Put it in the store…" })).toBeNull();
+    expect(screen.getByRole("link", { name: "ask SLAPorSLOP staff" }).getAttribute("href")).toBe("/publish");
+  });
+
+  it("shows the wait when another of their apps went in since the page loaded", async () => {
+    const limit = vi.spyOn(api, "newAppLimit").mockResolvedValue({ ...noLimit, days: 14 });
+    const refusal = "You can put one new app in the store every 14 days. Your last was Harbour, on 28 December 2026.";
+    vi.spyOn(api, "listApp").mockRejectedValue(new ApiError(409, "new_app_wait", refusal));
+    show(approved());
+    fireEvent.click(await screen.findByRole("button", { name: "Put it in the store…" }));
+    limit.mockResolvedValue({ ...noLimit, days: 14, wait });
+    fireEvent.click(screen.getByRole("button", { name: "Yes, put it in the store" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(refusal);
+    await screen.findByText(`It can go in the store from ${waitUntil(wait.until)}.`);
+    expect(screen.queryByRole("group", { name: "Put it in the store" })).toBeNull();
   });
 });

@@ -44,6 +44,7 @@ mod maker_stats_tests;
 mod messages_tests;
 mod money_tests;
 mod must_fix_tests;
+mod new_app_limit_tests;
 mod news_tests;
 mod oauth_tests;
 mod people_tests;
@@ -770,6 +771,7 @@ async fn admin_queue(app: &TestApp, cookie: &str) -> Value {
                 .filter(|h| h["lifted_at"].is_null() && h["requests"].as_array().is_some_and(|r| r.iter().any(|r| r["outcome"].is_null())))
                 .count()
         }) as i64,
+        "newapps": len(&get("/v1/admin/new-app-limit").await.1["requests"]),
     });
     let (legal_status, legal) = get("/v1/admin/legal-requests").await;
     expected["legal"] = if legal_status == StatusCode::OK {

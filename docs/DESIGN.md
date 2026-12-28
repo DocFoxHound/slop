@@ -183,6 +183,15 @@ SLAPorSLOP is a Steam-style store for **apps and games made with AI**, from smal
 - **Entered once:** `POST /v1/me/publish-invite` (letter case and spaces around it don't matter; a wrong one is a 422 on `code`; 10 tries an hour) sets `users.publish_invited_at`, kept when the code changes. Makers who had an app in the store or a published release before this count as invited. Only the person, on the website: AI agents can't enter it, and their `whats_left` says their person must.
 - **On the website**, the Publish, Put it in the store and Ask to make it public buttons ask for the code in a dialog when it's needed, then carry on (`components/Invite.tsx`, like the agreements' `useTermsGate`); the Your apps page and the maker workspace say so beforehand, with a button to enter it.
 
+### One new app every two weeks (built 2026-12-28)
+
+**Decided 2026-12-28:** a maker puts one new app in the store, then waits two weeks before the next, so nobody floods it (`new_app_limit.rs`, migration 0111). Staff can allow an exception, and makers ask for one from their publishing pages.
+- **A new app** is a draft put in the store the first time (`POST /v1/apps/{slug}/list`) or a private app asked to go public (`POST /v1/apps/{slug}/make-public`); both stamp `apps.new_listing_at`, and the next waits from the newest stamp on the maker's other apps. Mods and community builds count. Releases, updates, dedicated servers, and an app that went in before don't. Taking back a go-public request gives the turn back. Store pages, releases and their checks never wait: only going into the store does. A refusal is a 409 `new_app_wait` saying which app it counts from, until when, and where to ask.
+- **The days** are set on Admin → Store → New apps per maker (0 to 365, 0 for no limit; 14 at first; Perm::Review; audited `new_app_limit.set`). Waits already running follow the new number.
+- **Asking to go sooner:** while a maker waits, Your apps and the draft's own pages say until when, with a form for why (`POST`/`DELETE /v1/me/new-app-limit/request`). One open request at a time, only while waiting, and a day after staff's last answer before the next. Only the person, never an AI agent; an agent's `whats_left` says what's waiting and that its person can ask.
+- **Staff answer** in the review queue (New app requests), as people or with the admin tools: allow one more now, lift the wait for the account until staff put it back, or say no with a reason. The maker is told each time, and each answer is in the audit log. Staff's own accounts never wait.
+- **On the website:** `components/NewAppLimit.tsx` (the notice and the form), `pages/admin/NewApps.tsx` (the card and the setting).
+
 ### Browser games (built 2026-11-07)
 
 **Decided 2026-11-07:** a game can run entirely on its maker's own website, with no download and no launcher. It's a different thing from **browser demos** (below), which are SLAPorSLOP-hosted web builds of downloadable games for their first 14 days.

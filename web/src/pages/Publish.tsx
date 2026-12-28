@@ -46,6 +46,7 @@ import { useSession } from "../session";
 import { PasskeyNotice } from "../components/PasskeyNotice";
 import { PublishTabs } from "../components/PublishTabs";
 import { InviteNotice } from "../components/Invite";
+import { NewAppLimitNotice } from "../components/NewAppLimit";
 import { useTermsGate } from "../components/Terms";
 import { APP_LABELS, appFill, forgetHandoff, type AppFields, type Fill, type HandoffLink } from "../handoff";
 import type { FirstAddress } from "./Releases";
@@ -116,6 +117,7 @@ export function Publish() {
         checks, then you publish it and put the app in the store. This is where each one is.
       </p>
       <InviteNotice />
+      <NewAppLimitNotice />
       {mine.error && <ErrorState error={mine.error} onRetry={mine.reload} />}
       {mine.data && mine.data.length === 0 && (
         <div className="empty-state">

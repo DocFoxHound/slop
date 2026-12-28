@@ -418,7 +418,8 @@ pub async fn check_now(
 
 /// The owner asks for a private app to go in the store (SECURITY §12.3). The repository has to be
 /// public, under the open-source licence the app names, and the beta's invite code entered while
-/// it's required (invites.rs); a reviewer then checks it from scratch.
+/// it's required (invites.rs); a reviewer then checks it from scratch. It's a new app in the
+/// store, so it waits its maker's turn, counted from the asking (new_app_limit.rs).
 async fn request_public(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -429,6 +430,7 @@ async fn request_public(
         return Err(ApiError::Conflict("it's already public".into()));
     }
     crate::invites::require(&state.db, user.id).await?;
+    crate::new_app_limit::check(&state.db, user.id, id).await?;
     crate::catalog::validate_license(&license)?;
     match check(&state, &repo, true).await {
         Access::Readable => {}
@@ -445,12 +447,16 @@ async fn request_public(
             ));
         }
     }
+    let mut tx = state.db.begin().await?;
+    crate::new_app_limit::claim(&mut tx, user.id, id).await?;
     sqlx::query(
-        "update apps set public_requested_at = now() where id = $1 and public_requested_at is null",
+        "update apps set public_requested_at = now(), new_listing_at = coalesce(new_listing_at, now())
+         where id = $1 and public_requested_at is null",
     )
     .bind(id)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -460,9 +466,16 @@ async fn cancel_public(
     Path(slug): Path<String>,
 ) -> ApiResult<StatusCode> {
     let (id, ..) = owned(&state, &user, &slug).await?;
-    sqlx::query("update apps set public_requested_at = null where id = $1")
-        .bind(id)
-        .execute(&state.db)
-        .await?;
+    // It gives its turn back too (new_app_limit.rs): it never went in the store.
+    sqlx::query(
+        "update apps
+         set new_listing_at = case when status = 'draft' and public_requested_at is not null then null
+                                   else new_listing_at end,
+             public_requested_at = null
+         where id = $1",
+    )
+    .bind(id)
+    .execute(&state.db)
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }

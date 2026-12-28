@@ -573,6 +573,14 @@ SLAPorSLOP Discord, then enter it in the banner on Your apps, or when the websit
 the button (it then carries on). You enter it once, and your account keeps it for good, even if the
 code changes. An AI agent can't enter it (its tools answer `invite_required`).
 
+**One new app every two weeks:** so the store isn't flooded, each maker puts one new app in it, then
+waits two weeks before the next. Putting a draft in the store and asking for a private app to go public
+both count, mods and community builds included. Releases, updates and dedicated servers never wait, and
+you can make store pages and send releases through the checks at any time. While you wait, Your apps
+says from when the next can go in. If you need to go sooner (you're entering a jam, say), press **Ask
+to go sooner** there and say why: SLAPorSLOP staff can allow one more, or lift the wait for your
+account. An AI agent's tools answer `new_app_wait`, and only you can ask.
+
 #### On hold
 
 A release goes on hold when:

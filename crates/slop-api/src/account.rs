@@ -112,6 +112,11 @@ const EXPORT: &[(&str, &str)] = &[
          from game_players p join apps a on a.id = p.app_id where p.user_id = $1",
     ),
     (
+        "new_app_requests",
+        "select coalesce(jsonb_agg(to_jsonb(r) - 'user_id' - 'decided_by' order by r.created_at), '[]')
+         from new_app_requests r where r.user_id = $1",
+    ),
+    (
         "votes",
         "select coalesce(jsonb_agg(jsonb_build_object('app', a.slug) || (to_jsonb(v) - 'user_id' - 'app_id')), '[]')
          from votes v join apps a on a.id = v.app_id where v.user_id = $1",
@@ -596,6 +601,8 @@ pub async fn close_account(
     }
     // Games stop knowing them (game_signin.rs).
     crate::game_signin::close_account(&mut tx, user_id).await?;
+    // What they wrote to staff about new apps goes (new_app_limit.rs).
+    crate::new_app_limit::close_account(&mut tx, user_id).await?;
     sqlx::query("delete from push_subscriptions where user_id = $1")
         .bind(user_id)
         .execute(&mut *tx)

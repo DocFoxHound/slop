@@ -835,10 +835,13 @@ async fn list_app_as(
 }
 
 /// Puts app `id` (locked by the caller, `not_listable` found nothing) in the store; an appeal's
-/// relist is done with it. The caller writes the audit entry.
+/// relist is done with it. The first time is what its maker's next new app waits from
+/// (new_app_limit.rs). The caller writes the audit entry.
 pub(crate) async fn put_in_store(tx: &mut sqlx::PgConnection, id: Uuid) -> sqlx::Result<()> {
     sqlx::query(
-        "update apps set status = 'listed', relist_after_appeal = false, updated_at = now() where id = $1",
+        "update apps set status = 'listed', relist_after_appeal = false, updated_at = now(),
+                new_listing_at = coalesce(new_listing_at, now())
+         where id = $1",
     )
     .bind(id)
     .execute(tx)

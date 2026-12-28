@@ -1,21 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The store for staff: the beta's invite code for going public (invites.rs), the front page's
-// Featured carousel (featured.rs), shelves staff make (shelves.rs), and hiding the automatic
-// shelves. Every change is in the audit log.
+// The store for staff: the beta's invite code for going public (invites.rs), the wait between a
+// maker's new apps (new_app_limit.rs, NewApps.tsx), the front page's Featured carousel
+// (featured.rs), shelves staff make (shelves.rs), and hiding the automatic shelves. Every change
+// is in the audit log.
 
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useId, useLayoutEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
 import { api, ApiError, type AdminFeatured, type AdminPublishInvite, type AdminShelves } from "../../api";
 import { formatDate } from "../../format";
 import { ErrorState, Loading } from "../../components/ui";
 import { useLoad } from "../../hooks";
+import { NewAppLimitEditor } from "./NewApps";
 import { ActionMessages, useAction } from "./shared";
 
 export function StoreTab() {
   return (
     <>
       <PublishInviteEditor />
+      <NewAppLimitEditor />
       <FeaturedEditor />
       <ShelvesEditor />
     </>
@@ -35,7 +38,8 @@ export function PublishInviteEditor() {
   const errorId = useId();
   const discordHintId = useId();
   const data: AdminPublishInvite | undefined = current.data;
-  useEffect(() => {
+  // Before the form is painted: a change made as it appears isn't put back.
+  useLayoutEffect(() => {
     if (!data) return;
     setRequired(data.required);
     setCode(data.code);

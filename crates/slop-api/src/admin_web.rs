@@ -408,6 +408,7 @@ struct Waiting {
     approvals: i64,
     ai: i64,
     donations: i64,
+    newapps: i64,
     total: i64,
 }
 
@@ -477,6 +478,12 @@ async fn waiting(State(state): State<AppState>, admin: AdminUser) -> ApiResult<J
                 .into(),
         )
         .await?,
+        newapps: count(
+            "select count(*) from new_app_requests r join users u on u.id = r.user_id
+             where r.status = 'open' and u.closed_at is null"
+                .into(),
+        )
+        .await?,
         total: 0,
     };
     w.total = w.releases
@@ -493,7 +500,8 @@ async fn waiting(State(state): State<AppState>, admin: AdminUser) -> ApiResult<J
         + w.legal.unwrap_or(0)
         + w.approvals
         + w.ai
-        + w.donations;
+        + w.donations
+        + w.newapps;
     Ok(Json(w))
 }
 

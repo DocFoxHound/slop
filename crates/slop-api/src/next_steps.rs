@@ -58,6 +58,7 @@ struct NextSteps {
 
 #[derive(sqlx::FromRow)]
 struct AppRow {
+    id: Uuid,
     slug: String,
     title: String,
     status: String,
@@ -106,7 +107,7 @@ async fn next_steps(
         .map(|a| a.app_ids.clone());
 
     let apps: Vec<AppRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "select a.slug, a.title, a.status::text as status,
+        "select a.id, a.slug, a.title, a.status::text as status,
                 a.frozen_reason, a.frozen_at is not null as frozen, a.media_problem,
                 exists (select 1 from media_sets ms where ms.app_id = a.id and ms.status = 'pending') as media_pending,
                 exists (select 1 from media_sets ms where ms.app_id = a.id and ms.icon is not null
@@ -300,13 +301,27 @@ async fn next_steps(
         }
         // A draft that can go in the store: only its maker puts it there (manage.rs).
         if a.listable && !a.media_pending {
-            step(
-                Who::You,
-                app,
-                format!("Put {name} in the store from its Manage page."),
-                site(&format!("/publish/{}/manage", a.slug)),
-                false,
-            );
+            // One new app at a time (new_app_limit.rs): while its maker waits, say until when.
+            let mut conn = state.db.acquire().await?;
+            match crate::new_app_limit::wait_for(&mut conn, user.id, Some(a.id)).await? {
+                Some(wait) => step(
+                    Who::You,
+                    app,
+                    format!(
+                        "{name} is ready for the store, but has to wait. {} Then put it in from its Manage page.",
+                        wait.says()
+                    ),
+                    site("/publish"),
+                    false,
+                ),
+                None => step(
+                    Who::You,
+                    app,
+                    format!("Put {name} in the store from its Manage page."),
+                    site(&format!("/publish/{}/manage", a.slug)),
+                    false,
+                ),
+            }
         }
         if a.media_pending {
             step(

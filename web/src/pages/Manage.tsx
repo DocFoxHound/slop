@@ -17,6 +17,7 @@ import { GameSigninPanel } from "../components/GameSigninPanel";
 import { BugReportsPanel, ReleaseFeedbackPanel } from "../components/BugReports";
 import { CommitStatusPanel } from "../components/CommitStatus";
 import { useInviteGate } from "../components/Invite";
+import { AskStaffLink, daysText, newAppLimitChanged, useNewAppLimit, waitUntil } from "../components/NewAppLimit";
 import { HistoryPanel } from "../components/MakerHistory";
 import { NewsPanel } from "../components/News";
 import { ErrorState, ExternalLink, Loading } from "../components/ui";
@@ -297,10 +298,18 @@ function PulseNeeded({ received }: { received: boolean }) {
 }
 
 /** A private app going public (SECURITY §12.3): a public repository, then a fresh review. */
-function GoPublic({ slug, requested, onChanged }: { slug: string; requested: boolean; onChanged: () => void }) {
-  const { busy, error, submit } = useSubmit(onChanged);
+export function GoPublic({ slug, requested, onChanged }: { slug: string; requested: boolean; onChanged: () => void }) {
+  // Asking, and taking it back, take and give back the maker's turn (new_app_limit.rs).
+  const { busy, error, submit } = useSubmit(() => {
+    newAppLimitChanged();
+    onChanged();
+  });
   // While SLAPorSLOP is in beta, going public may need the invite code first (invites.rs).
   const invite = useInviteGate();
+  // Going public is a new app in the store: one per maker every two weeks.
+  const limit = useNewAppLimit(slug);
+  const wait = requested ? undefined : (limit.data?.wait ?? undefined);
+  const paced = limit.data && limit.data.counts && limit.data.days > 0 && !limit.data.lifted ? limit.data.days : undefined;
   return (
     <section className="panel panel-pad">
       <h2>Make it public</h2>
@@ -320,9 +329,38 @@ function GoPublic({ slug, requested, onChanged }: { slug: string; requested: boo
             Apps in the store need public source. Make the repository public under its open-source licence first, then ask
             here. SLAPorSLOP staff check it again before it goes in the store.
           </p>
-          <button type="button" className="btn" disabled={busy} onClick={() => void submit(() => invite.guard(() => api.makePublic(slug)))}>
-            Ask to make it public
-          </button>
+          {wait ? (
+            <p>
+              <b>You can ask from {waitUntil(wait.until)}.</b> Each maker puts one new app in the store every{" "}
+              {daysText(limit.data?.days ?? 0)}, and you put {wait.title} in on {formatDate(wait.since)}. To go sooner,{" "}
+              <AskStaffLink />.
+            </p>
+          ) : (
+            <>
+              {paced && (
+                <p className="small">
+                  Asking makes it your one new app for the next {daysText(paced)}: another new app of yours can go in after
+                  that.
+                </p>
+              )}
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  void submit(() =>
+                    invite.guard(() => api.makePublic(slug)).catch((err: unknown) => {
+                      // Another of their apps went in since the page loaded: show the wait.
+                      if (err instanceof ApiError && err.code === "new_app_wait") newAppLimitChanged();
+                      throw err;
+                    }),
+                  )
+                }
+              >
+                Ask to make it public
+              </button>
+            </>
+          )}
         </>
       )}
       {error && (

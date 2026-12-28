@@ -49,10 +49,10 @@ pub fn routes() -> Router<AppState> {
 
 /// The maker puts their app in the store the first time (decided 2026-11): a person signed in on
 /// SLAPorSLOP, never an AI agent's token or session (it's not in `maker_agents::ALLOWED` either),
-/// as with Publish, with the beta's invite code entered while it's required (invites.rs). Only a
-/// draft: an app taken out of the store goes back through SLAPorSLOP staff (an appeal), and a
-/// private app goes public once staff have checked its repository. It runs the same checks as
-/// staff listing (`admin::not_listable`).
+/// as with Publish, with the beta's invite code entered while it's required (invites.rs), and one
+/// new app every two weeks (new_app_limit.rs). Only a draft: an app taken out of the store goes
+/// back through SLAPorSLOP staff (an appeal), and a private app goes public once staff have
+/// checked its repository. It runs the same checks as staff listing (`admin::not_listable`).
 async fn list_app(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -65,14 +65,29 @@ async fn list_app(
         ));
     }
     crate::invites::require(&state.db, user.id).await?;
-    list_draft(&state.db, app_id, &slug, user.id).await?;
+    let mut tx = state.db.begin().await?;
+    crate::new_app_limit::claim(&mut tx, user.id, app_id).await?;
+    list_draft_in(&mut tx, app_id, &slug, user.id).await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Puts draft app `app_id` (`slug`) in the store for its maker `by`, after the checks every
-/// listing makes (`admin::not_listable`), said for the maker. The route checks who's asking.
+/// listing makes (`admin::not_listable`), said for the maker. The route checks who's asking, and
+/// that it's their turn (new_app_limit.rs).
 pub async fn list_draft(db: &sqlx::PgPool, app_id: Uuid, slug: &str, by: Uuid) -> ApiResult<()> {
     let mut tx = db.begin().await?;
+    list_draft_in(&mut tx, app_id, slug, by).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn list_draft_in(
+    tx: &mut sqlx::PgConnection,
+    app_id: Uuid,
+    slug: &str,
+    by: Uuid,
+) -> ApiResult<()> {
     let (stage, status): (AppStage, String) =
         sqlx::query_as("select stage, status::text from apps where id = $1 for update")
             .bind(app_id)
@@ -87,15 +102,15 @@ pub async fn list_draft(db: &sqlx::PgPool, app_id: Uuid, slug: &str, by: Uuid) -
             ));
         }
     }
-    if let Some(why) = admin::not_listable(&mut tx, app_id, stage)
+    if let Some(why) = admin::not_listable(tx, app_id, stage)
         .await
         .map_err(ApiError::Internal)?
     {
         return Err(ApiError::Conflict(why.for_first_listing()));
     }
-    admin::put_in_store(&mut tx, app_id).await?;
+    admin::put_in_store(tx, app_id).await?;
     admin::audit(
-        &mut tx,
+        tx,
         &by.to_string(),
         "app.list",
         slug,
@@ -103,7 +118,6 @@ pub async fn list_draft(db: &sqlx::PgPool, app_id: Uuid, slug: &str, by: Uuid) -
     )
     .await
     .map_err(ApiError::Internal)?;
-    tx.commit().await?;
     Ok(())
 }
 

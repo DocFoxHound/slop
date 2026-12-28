@@ -120,6 +120,13 @@ releases. Tell them to ask for a code on the SLAPorSLOP Discord and enter it on 
 banner on Your apps, or when they press Publish); `whats_left` lists it until they have. Once
 entered, their account keeps it for good, whatever the code becomes later.
 
+A maker puts one new app in the store every two weeks (staff can change the days). The next one waits:
+putting it in the store, or making a private app public, answers `new_app_wait` with the date it can
+go in. `whats_left` says so beforehand. Releases and updates of apps already in the store never wait,
+and neither do store pages, release checks or dedicated servers: get everything ready meanwhile. If it
+can't wait, your maker (not you) can ask SLAPorSLOP staff to go sooner, on Your apps. Don't split one
+app into several, or start a second account, to get round it.
+
 ## Every release
 
 1. Submit with notes for players: what changed since the last release, from the commits. Plain, short, no hype.

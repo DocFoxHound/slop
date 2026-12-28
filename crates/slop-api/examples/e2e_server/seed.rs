@@ -226,6 +226,9 @@ pub async fn seed(ctx: &Ctx) -> anyhow::Result<Seeded> {
         cookies: BTreeMap::new(),
         ids: BTreeMap::new(),
     };
+    // No wait between a maker's new apps here (new_app_limit.rs): the browser tests put many in
+    // the store as the same few makers. new-app-limit.e2e.ts turns it on for its own steps.
+    ctx.sql("update new_app_limit set days = 0", &[]).await?;
     // Kept as they were: the first browser tests rely on them.
     let maker = ctx.user("Mia Maker", "US").await?;
     let player = ctx.user("Pat Player", "US").await?;

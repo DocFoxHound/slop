@@ -27,6 +27,7 @@ const counts = (total: number): AdminWaiting => ({
   approvals: 0,
   ai: 0,
   donations: 0,
+  newapps: 0,
   total,
 });
 

@@ -39,6 +39,10 @@ pub enum ApiError {
         "SLAPorSLOP is a closed beta for now: publishing needs an invite code. Ask for one on the SLAPorSLOP Discord, then enter it on the website."
     )]
     InviteRequired,
+    /// The maker's next new app in the store has to wait (new_app_limit.rs): the message says
+    /// until when, and where to ask to go sooner.
+    #[error("{0}")]
+    NewAppWait(String),
     #[error("your account is suspended: see the decision on your account page")]
     Suspended,
     /// Too many unfinished checkouts: solve a proof-of-work challenge first (challenge.rs).
@@ -88,6 +92,7 @@ impl IntoResponse for ApiError {
             Self::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             Self::TermsRequired(_) => (StatusCode::CONFLICT, "terms_required"),
             Self::InviteRequired => (StatusCode::CONFLICT, "invite_required"),
+            Self::NewAppWait(_) => (StatusCode::CONFLICT, "new_app_wait"),
             Self::Suspended => (StatusCode::FORBIDDEN, "suspended"),
             Self::ChallengeRequired => (StatusCode::CONFLICT, "challenge_required"),
             Self::TooFast { .. } | Self::NotYet { .. } => {

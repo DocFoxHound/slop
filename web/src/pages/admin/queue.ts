@@ -9,17 +9,19 @@ import type {
   AdminQueue,
   AiThreadSummary,
   LegalRequest,
+  NewAppRequest,
   ReleaseFile,
   StaffActions,
   StaffHold,
 } from "../../api";
-import { addressHost } from "../../format";
+import { addressHost, daysUntil } from "../../format";
 
 export type BoxKey =
   | "releases"
   | "changes"
   | "pictures"
   | "listing"
+  | "newapps"
   | "rescans"
   | "people"
   | "problems"
@@ -65,6 +67,12 @@ export const BOXES: BoxDef[] = [
     label: "Apps to list",
     group: "Releases and apps",
     help: "Apps reinstated on appeal that wait to go back in the store, and private apps going public. Makers put their drafts in the store themselves.",
+  },
+  {
+    key: "newapps",
+    label: "New app requests",
+    group: "Releases and apps",
+    help: "Makers put one new app in the store at a time, with a wait between them (set under Front page). These makers ask to go sooner. Allow one more now, lift the wait for the account when you trust it with many (a jam host, a studio), or say no with a reason; the maker is told each time.",
   },
   {
     key: "rescans",
@@ -147,6 +155,7 @@ export interface InboxData {
   ai?: AiThreadSummary[];
   legal?: LegalRequest[];
   holds?: AdminDonationHold[];
+  newApps?: NewAppRequest[];
 }
 
 /** How many wait in each category; undefined: not known (loading, or not for this role). */
@@ -157,6 +166,7 @@ export function boxCounts(d: InboxData): Record<BoxKey, number | undefined> {
     changes: q?.changes.length,
     pictures: q?.media.length,
     listing: q?.ready_to_list.length,
+    newapps: d.newApps?.length,
     rescans: q?.rescans.length,
     people: q?.portfolios.length,
     problems: q?.problems.length,
@@ -496,6 +506,14 @@ export function rowsFor(box: BoxKey, d: InboxData, now: number = Date.now()): Ro
           status: t.unread ? { label: "Unread", tone: "soon" } : { label: "Open", tone: "neutral" },
           since: t.last_message_at,
         }));
+    case "newapps":
+      return (d.newApps ?? []).map((r) => ({
+        key: r.id,
+        title: r.maker,
+        blurb: r.reason,
+        status: newAppStatus(r, now),
+        since: r.created_at,
+      }));
     case "donations":
       return (d.holds ?? []).filter(waitingRequest).map((h) => {
         const asked = h.requests.find((r) => r.outcome === null)!;
@@ -509,6 +527,14 @@ export function rowsFor(box: BoxKey, d: InboxData, now: number = Date.now()): Ro
         };
       });
   }
+}
+
+/** How long the maker's next new app still waits (new_app_limit.rs). Exported for tests. */
+export function newAppStatus(r: Pick<NewAppRequest, "until">, now: number = Date.now()): { label: string; tone: Tone } {
+  // The wait ran out (or staff changed the days) since they asked.
+  if (!r.until || Date.parse(r.until) <= now) return { label: "No wait now", tone: "neutral" };
+  const days = daysUntil(r.until, now);
+  return { label: days === 1 ? "Waits 1 more day" : `Waits ${days} more days`, tone: "soon" };
 }
 
 /** A hold's status in the inbox: what it's about (holds.rs kinds). Exported for tests. */

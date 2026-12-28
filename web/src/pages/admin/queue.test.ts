@@ -1,8 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 
-import type { AdminQueue, ReleaseFile } from "../../api";
-import { BOXES, boxCounts, defaultBox, holdStatus, inboxUrl, releaseBlurb, rowsFor, sortRows, totalWaiting, waited } from "./queue";
+import type { AdminQueue, NewAppRequest, ReleaseFile } from "../../api";
+import {
+  BOXES,
+  boxCounts,
+  defaultBox,
+  holdStatus,
+  inboxUrl,
+  newAppStatus,
+  releaseBlurb,
+  rowsFor,
+  sortRows,
+  totalWaiting,
+  waited,
+} from "./queue";
 
 const NOW = Date.parse("2026-10-25T12:00:00Z");
 
@@ -123,6 +135,35 @@ describe("the review inbox", () => {
     const [row] = rowsFor("releases", { queue: queue({ releases: [release("r", "2026-10-20T00:00:00Z", [file({ scan_result: "on_hold" })])] }) });
     expect(row).toMatchObject({ key: "r", title: "Pocket Golf 1.0.0", by: "by Bo", status: { label: "Scan hold", tone: "warn" } });
     expect(row.since).toBe("2026-10-20T00:00:00Z");
+  });
+
+  it("lists the makers asking to put a new app in sooner, with how long each still waits", () => {
+    const request: NewAppRequest = {
+      id: "q1",
+      user_id: "u1",
+      maker: "Ada",
+      reason: "Two entries for the jam.",
+      created_at: "2026-10-24T09:00:00Z",
+      apps_in_store: 1,
+      allowed_before: 0,
+      declined_before: 0,
+      last_app: { slug: "harbour", title: "Harbour", at: "2026-10-20T12:00:00Z" },
+      until: "2026-11-03T12:00:00Z",
+    };
+    const d = { newApps: [request, { ...request, id: "q2", maker: "Bo", until: "2026-10-26T06:00:00Z" }] };
+    expect(boxCounts(d).newapps).toBe(2);
+    expect(totalWaiting(boxCounts(d))).toBe(2);
+    // Not loaded: unknown, not 0.
+    expect(boxCounts({}).newapps).toBeUndefined();
+    expect(rowsFor("newapps", d, NOW)).toEqual([
+      { key: "q1", title: "Ada", blurb: "Two entries for the jam.", status: { label: "Waits 9 more days", tone: "soon" }, since: "2026-10-24T09:00:00Z" },
+      { key: "q2", title: "Bo", blurb: "Two entries for the jam.", status: { label: "Waits 1 more day", tone: "soon" }, since: "2026-10-24T09:00:00Z" },
+    ]);
+    // The wait ran out, or staff switched the limit off, since they asked.
+    expect(newAppStatus({ until: "2026-10-25T11:00:00Z" }, NOW)).toEqual({ label: "No wait now", tone: "neutral" });
+    expect(newAppStatus({ until: null }, NOW)).toEqual({ label: "No wait now", tone: "neutral" });
+    expect(inboxUrl("newapps", "q1")).toBe("/admin?tab=queue&box=newapps&item=q1");
+    expect(BOXES.find((b) => b.key === "newapps")).toMatchObject({ label: "New app requests", group: "Releases and apps" });
   });
 
   it("says what each hold is about, and waits from when the maker last wrote", () => {

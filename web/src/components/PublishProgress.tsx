@@ -15,6 +15,7 @@ import { api, ApiError, publishBlocked, type AppSummary, type FileCheckStage, ty
 import { formatDate, isDedicatedServer } from "../format";
 import { useConfirmStep, useNow } from "../hooks";
 import { useInviteGate } from "./Invite";
+import { AskStaffLink, daysText, newAppLimitChanged, useNewAppLimit, waitUntil } from "./NewAppLimit";
 
 type State = "done" | "active" | "problem" | "waiting" | "skipped";
 
@@ -929,7 +930,9 @@ export function StepItems({ items, label }: { items: SubItem[]; label: string })
 }
 
 /** "Put it in the store": a draft goes in the store the first time, by its maker (manage.rs
- *  `list_app`), signed in; never an AI agent. Asks first: only SLAPorSLOP staff take it out again. */
+ *  `list_app`), signed in; never an AI agent. Asks first: only SLAPorSLOP staff take it out again.
+ *  A maker puts one new app in every two weeks (new_app_limit.rs): while this one waits, it says
+ *  until when instead, and before it goes in, that the next one will wait. */
 export function ListInStore({ slug, onListed }: { slug: string; onListed?: () => void }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -938,6 +941,7 @@ export function ListInStore({ slug, onListed }: { slug: string; onListed?: () =>
   const { opener, close } = useConfirmStep(confirm, setConfirm);
   // While SLAPorSLOP is in beta, going public may need the invite code first (invites.rs).
   const invite = useInviteGate();
+  const limit = useNewAppLimit(slug);
   const list = async () => {
     setBusy(true);
     setError(undefined);
@@ -945,9 +949,15 @@ export function ListInStore({ slug, onListed }: { slug: string; onListed?: () =>
       await invite.guard(() => api.listApp(slug));
       setConfirm(false);
       setDone(true);
+      newAppLimitChanged();
       onListed?.();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
+      // Another of their apps went in since the page loaded: show the wait.
+      if (err instanceof ApiError && err.code === "new_app_wait") {
+        setConfirm(false);
+        newAppLimitChanged();
+      }
     } finally {
       setBusy(false);
     }
@@ -959,6 +969,26 @@ export function ListInStore({ slug, onListed }: { slug: string; onListed?: () =>
       </p>
     );
   }
+  const wait = limit.data?.wait;
+  if (wait) {
+    return (
+      <div className="list-in-store">
+        <p className="small">
+          <b>It can go in the store from {waitUntil(wait.until)}.</b> Each maker puts one new app in the store every{" "}
+          {daysText(limit.data?.days ?? 0)}, and you put {wait.title} in on {formatDate(wait.since)}. To go sooner,{" "}
+          <AskStaffLink />.
+        </p>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    );
+  }
+  // The next one waits, unless this one doesn't count (a dedicated server), or the limit is off
+  // (0 days) or lifted for this account.
+  const paced = limit.data && limit.data.counts && limit.data.days > 0 && !limit.data.lifted ? limit.data.days : undefined;
   return (
     <div className="list-in-store">
       {!confirm ? (
@@ -971,6 +1001,12 @@ export function ListInStore({ slug, onListed }: { slug: string; onListed?: () =>
           <p className="small">
             Anyone can find its page and get what you've published. Taking it out again is for SLAPorSLOP staff.
           </p>
+          {paced && (
+            <p className="small">
+              It's your one new app for the next {daysText(paced)}: another new app of yours can go in after that. Releases
+              and updates never wait.
+            </p>
+          )}
           <div className="row-actions">
             <button type="button" className="btn small slime" autoFocus disabled={busy} onClick={() => void list()}>
               {busy ? "Putting it in…" : "Yes, put it in the store"}
