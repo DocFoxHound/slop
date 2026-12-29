@@ -522,6 +522,10 @@ pub fn router(state: AppState) -> anyhow::Result<Router> {
     );
     let mut router = router
         .layer(play_only)
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            share::noindex_elsewhere,
+        ))
         .layer(csrf)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),

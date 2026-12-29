@@ -5,7 +5,7 @@
 //!   title, a line about it and a picture. The website draws its pages with JavaScript, which
 //!   those tools don't run, so the page's `<head>` is filled in here as it's served.
 //! - **Search engines:** `/robots.txt` and `/sitemap.xml`. Only the live site is for them: any
-//!   other server (the test server, a developer's machine) asks them to stay out.
+//!   other server (the test server, a developer's machine) tells them not to list it.
 //! - **The rating badge** (`/badge/{slug}.svg`): a small picture for a maker's GitHub page or
 //!   website, with the app's rating as it is now.
 //!
@@ -224,7 +224,7 @@ async fn card(state: &AppState, path: &str) -> sqlx::Result<Card> {
     };
     if path == "/" {
         return Ok(Card {
-            title: None,
+            title: Some("Apps and games made with AI".into()),
             about: ABOUT.into(),
             picture: None,
             listed: true,
@@ -485,6 +485,23 @@ fn cached(kind: &'static str, body: String) -> Response {
         .into_response()
 }
 
+/// Every answer of a site that isn't the live one (a test server) says search engines mustn't list
+/// it: pages, pictures and guides alike.
+pub async fn noindex_elsewhere(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let mut res = next.run(req).await;
+    if !for_search_engines(&state) {
+        res.headers_mut().insert(
+            HeaderName::from_static("x-robots-tag"),
+            HeaderValue::from_static("noindex"),
+        );
+    }
+    res
+}
+
 async fn robots(State(state): State<AppState>) -> Response {
     let mut out = String::from("User-agent: *\n");
     if for_search_engines(&state) {
@@ -494,7 +511,9 @@ async fn robots(State(state): State<AppState>) -> Response {
         }
         out.push_str(&format!("\nSitemap: {}/sitemap.xml\n", site(&state)));
     } else {
-        out.push_str("Disallow: /\n");
+        // Every answer says noindex (`noindex_elsewhere`), and a search engine only drops a page
+        // it already lists once it's let in to read that.
+        out.push_str("Disallow:\n");
     }
     cached("text/plain; charset=utf-8", out)
 }
@@ -506,11 +525,13 @@ async fn sitemap(State(state): State<AppState>) -> ApiResult<Response> {
     let site = site(&state);
     let mut urls: Vec<(String, Option<OffsetDateTime>)> = vec![("/".into(), None)];
     urls.extend(PAGES.iter().map(|(path, _, _)| (path.to_string(), None)));
-    let categories: Vec<String> =
-        sqlx::query_scalar("select slug from categories order by position")
-            .fetch_all(&state.db)
-            .await?;
-    urls.extend(categories.iter().map(|c| (format!("/browse/{c}"), None)));
+    let categories = catalog::categories(&state, ViewerPolicy::UNDER_18_VIEW).await?;
+    urls.extend(
+        categories
+            .iter()
+            .filter(|c| c.shown)
+            .map(|c| (format!("/browse/{}", c.slug), None)),
+    );
     let jams: Vec<(String, OffsetDateTime)> = sqlx::query_as(
         "select slug, updated_at from jams where published order by starts_at desc limit 1000",
     )

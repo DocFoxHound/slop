@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { api } from "../api";
+import { api, shownCategories } from "../api";
 import { FeaturedCarousel } from "../components/Featured";
 import { HotReel } from "../components/HotReel";
 import { JamNotice } from "../components/Jams";
@@ -62,7 +62,8 @@ function UpcomingShelf() {
 }
 
 export function Store() {
-  useDocumentTitle(undefined);
+  // Says what the site is wherever the bare name could be taken for another (search results, a tab).
+  useDocumentTitle("Apps and games made with AI");
   const { me } = useSession();
   const fresh = useLoad(() => api.apps({ stage: "released", sort: "recent", limit: 8 }), []);
   const categories = useLoad(() => api.categories(), []);
@@ -72,6 +73,25 @@ export function Store() {
   // Staff-made shelves, and the automatic ones staff hid (shelves.rs).
   const shelves = useLoad(() => api.shelves(), []);
   const show = (key: string) => !shelves.data?.hidden.includes(key);
+  // Nothing to install: the first thing a visitor can do.
+  const browser = useLoad(
+    () =>
+      api
+        .apps({ platform: "browser", sort: "popular", limit: 12 })
+        .then((page) => page.apps.filter((a) => a.stage !== "coming_soon" && !a.is_dead).slice(0, 8)),
+    [],
+  );
+  const categoriesShown = shownCategories(categories.data) ?? [];
+  const playNow = show("browser") && Boolean(browser.data?.length) && (
+    <section aria-label="Play now">
+      <SectionHeader title="Play now, in your browser" sub="Nothing to install. Play one, then vote: does it slap, or is it slop?">
+        <Link to="/search?runs_on=browser" className="sub">
+          See all →
+        </Link>
+      </SectionHeader>
+      <Shelf apps={browser.data} empty="" />
+    </section>
+  );
   const popular = useLoad(
     () =>
       api
@@ -129,6 +149,9 @@ export function Store() {
       </section>
       )}
 
+      {/* A visitor's first look; people who are signed in get their own picks first. */}
+      {!me && playNow}
+
       <JamNotice />
 
       {featured.data && <FeaturedCarousel slides={featured.data} />}
@@ -137,6 +160,8 @@ export function Store() {
       {show("hot") && hot.data && hot.data.length > 0 && <HotReel apps={hot.data} />}
 
       {me && <ForYouShelf />}
+
+      {me && playNow}
 
       {shelves.data?.shelves.map((s) => (
         <section key={s.slug} aria-label={s.title}>
@@ -186,7 +211,7 @@ export function Store() {
       </>
       )}
 
-      {show("categories") && (
+      {show("categories") && categoriesShown.length > 1 && (
       <>
       <SectionHeader title="Browse by category">
         <Link to="/browse" className="sub">
@@ -194,7 +219,7 @@ export function Store() {
         </Link>
       </SectionHeader>
       <div className="cat-grid">
-        {categories.data?.map((c) => (
+        {categoriesShown.map((c) => (
           <Link className="cat" key={c.slug} to={`/browse/${c.slug}`}>
             <span className="cat-icon">
               <CategoryIcon slug={c.slug} size={26} />
@@ -209,13 +234,13 @@ export function Store() {
       </>
       )}
 
-      {show("not_slop") && (
+      {show("not_slop") && (notSlop.error || Boolean(notSlop.data?.length)) && (
       <>
       <SectionHeader title="Most Slaps right now" sub="Best rated by votes from the last 30 days" />
       {notSlop.error ? (
         <ErrorState error={notSlop.error} onRetry={notSlop.reload} />
       ) : (
-        <Shelf apps={notSlop.data} empty="Not enough recent votes yet." />
+        <Shelf apps={notSlop.data} empty="" />
       )}
       </>
       )}
@@ -234,7 +259,7 @@ export function Store() {
         </>
       )}
 
-      {show("community") && (
+      {show("community") && (community.error || Boolean(community.data?.length)) && (
       <>
       <SectionHeader title="Community branches worth installing" sub="Mods, fixes, translations and ports from forks">
         <Link to="/community" className="sub">
@@ -244,7 +269,7 @@ export function Store() {
       {community.error ? (
         <ErrorState error={community.error} onRetry={community.reload} />
       ) : (
-        <Shelf apps={community.data} empty="No community builds yet." />
+        <Shelf apps={community.data} empty="" />
       )}
       </>
       )}

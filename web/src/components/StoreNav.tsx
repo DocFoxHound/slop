@@ -7,7 +7,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
-import { api, type Category } from "../api";
+import { api, shownCategories, type Category } from "../api";
 import { useLoad } from "../hooks";
 import type { StoreIconName } from "../storeIcons";
 import { CategoryIcon, StoreIcon, TagIcon } from "./StoreIcons";
@@ -41,6 +41,8 @@ export function StoreNav() {
   const location = useLocation();
   const categories = useLoad(() => api.categories(), []);
   const section = storeSection(location.pathname, location.search, categories.data);
+  // A category with hardly anything in it isn't on the bar, unless it's the page you're on.
+  const shows = (slug: string) => section === slug || Boolean(shownCategories(categories.data)?.some((c) => c.slug === slug));
   const item = (key: Exclude<Section, null>, to: string, label: string, icon: StoreIconName) => (
     <Link to={to} className={section === key ? "on" : ""} aria-current={section === key ? "page" : undefined}>
       <StoreIcon name={icon} />
@@ -53,10 +55,10 @@ export function StoreNav() {
         {item("browse", "/browse", "Browse", "browse")}
         {item("discover", "/discover", "Discover", "recommended")}
         {item("games", "/browse/games", "Games", "games")}
-        {item("family", "/browse/family", "Kids & Family", "family")}
-        {item("utilities", "/browse/utilities", "Utilities", "utilities")}
+        {shows("family") && item("family", "/browse/family", "Kids & Family", "family")}
+        {shows("utilities") && item("utilities", "/browse/utilities", "Utilities", "utilities")}
       </div>
-      <MoreMenu on={section === "more"} categories={categories.data?.filter((c) => !ON_BAR.includes(c.slug))} />
+      <MoreMenu on={section === "more"} categories={shownCategories(categories.data)?.filter((c) => !ON_BAR.includes(c.slug))} />
       <StoreSearch />
     </nav>
   );
@@ -113,15 +115,16 @@ function MoreMenu({ on, categories }: { on: boolean; categories: Category[] | un
         More <span aria-hidden="true">▾</span>
       </button>
       <div className="store-more-menu" id={id} hidden={!open}>
-        {group(
-          "Categories",
-          categories?.map((c) => (
-            <Link key={c.slug} to={`/browse/${c.slug}`}>
-              <CategoryIcon slug={c.slug} />
-              {c.name}
-            </Link>
-          )),
-        )}
+        {Boolean(categories?.length) &&
+          group(
+            "Categories",
+            categories?.map((c) => (
+              <Link key={c.slug} to={`/browse/${c.slug}`}>
+                <CategoryIcon slug={c.slug} />
+                {c.name}
+              </Link>
+            )),
+          )}
         {group("Discover", <DiscoverLinks />)}
         {group("Makers", <MakerLinks />)}
       </div>
@@ -201,7 +204,7 @@ export function Sidebar({ active }: { active?: string }) {
         <StoreIcon name="browse" />
         All categories
       </Link>
-      {categories.data?.map((c: Category) => (
+      {shownCategories(categories.data)?.map((c: Category) => (
         <Link key={c.slug} to={`/browse/${c.slug}`} className={active === c.slug ? "on" : ""}>
           <CategoryIcon slug={c.slug} />
           {c.name}

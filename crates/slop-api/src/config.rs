@@ -473,12 +473,15 @@ impl OAuthConfig {
     }
 }
 
-/// Stage time limits and the dead-project rule (DESIGN §8).
+/// Stage time limits, the dead-project rule (DESIGN §8), and when a category is worth showing.
 #[derive(Clone, Copy, Debug)]
 pub struct CatalogRules {
     pub dead_after_days: i32,
     pub coming_soon_days: i32,
     pub beta_days: i32,
+    /// A category is in the store's menus and on its front page once this many apps are in it, so
+    /// a young store doesn't lead people to empty shelves. Its own page works either way.
+    pub category_min_apps: i32,
 }
 
 impl Default for CatalogRules {
@@ -487,6 +490,7 @@ impl Default for CatalogRules {
             dead_after_days: 90,
             coming_soon_days: 365,
             beta_days: 365,
+            category_min_apps: 5,
         }
     }
 }
@@ -592,6 +596,7 @@ impl Config {
             dead_after_days: int_var("SLOP_DEAD_AFTER_DAYS", defaults.dead_after_days)?,
             coming_soon_days: int_var("SLOP_COMING_SOON_DAYS", defaults.coming_soon_days)?,
             beta_days: int_var("SLOP_BETA_DAYS", defaults.beta_days)?,
+            category_min_apps: int_var("SLOP_CATEGORY_MIN_APPS", defaults.category_min_apps)?,
         };
 
         let signing_key = match env::var("SLOP_SIGNING_KEY") {

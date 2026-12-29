@@ -21,7 +21,14 @@ export interface Category {
   max_age?: number;
   excluded_labels?: ContentLabel[];
   tags: TagRef[];
+  /** How many apps the viewer finds in it. */
+  apps?: number;
+  /** Whether the menus and the front page show it: it has enough apps (catalog.rs). */
+  shown?: boolean;
 }
+
+/** The categories worth leading people to: a young store hides those with hardly anything in them. */
+export const shownCategories = (list: Category[] | undefined) => list?.filter((c) => c.shown !== false);
 
 /** What an app connects to online: servers SLAPorSLOP can't check. */
 export type OnlineKind = "own_servers" | "player_servers" | "peer_to_peer" | "other_services";

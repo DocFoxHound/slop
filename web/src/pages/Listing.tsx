@@ -270,15 +270,17 @@ export function Browse() {
   useDocumentTitle("Browse");
   const categories = useLoad(() => api.categories(), []);
   const top = useLoad(() => api.browse(), []);
+  // Everything in the store is here somewhere, so only the empty ones are left out.
+  const filled = categories.data?.filter((c) => c.shown !== false || Boolean(c.apps));
   return (
-    <StoreFrame sidebar={<CategoryTree categories={categories.data} />}>
+    <StoreFrame sidebar={<CategoryTree categories={filled} />}>
       <h1 className="page-title">All categories</h1>
       <p className="muted">{REEL_NOTE} Open a category for its sub-genres.</p>
       {categories.error && <ErrorState error={categories.error} onRetry={categories.reload} />}
       {top.error && <ErrorState error={top.error} onRetry={top.reload} />}
       {!categories.data && !categories.error && <Loading />}
       {!top.error &&
-        categories.data?.map((c) => (
+        filled?.map((c) => (
           <section className="browse-section" key={c.slug} aria-labelledby={`browse-${c.slug}`}>
             <div className="section-h browse-head">
               <h2 id={`browse-${c.slug}`}>

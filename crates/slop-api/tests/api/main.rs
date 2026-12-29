@@ -1194,6 +1194,66 @@ async fn categories_include_their_tags(db: PgPool) {
     );
 }
 
+/// The store's menus show a category once it has five apps (Games always), counting only what this
+/// viewer finds there: nothing 18+ for an under-18 view, no drafts, and what the category takes.
+#[sqlx::test(migrator = "slop_api::MIGRATOR")]
+async fn a_category_shows_once_it_has_enough_apps(db: PgPool) {
+    let app = test_app(db).await;
+    let (maker, _) = app.user("Mia", "US").await;
+    for n in 0..6 {
+        let id: Uuid = sqlx::query_scalar(
+            "insert into apps (id, maker_id, slug, title, summary, kind, stage, status, repo_url, license_spdx, min_age)
+             values ($4, $1, $2, $2, 'x', 'app', 'released', 'listed', 'https://github.com/mia/' || $2, 'MIT', $3)
+             returning id",
+        )
+        .bind(maker)
+        .bind(format!("tool-{n}"))
+        // The last is 18+: a signed-out visitor doesn't find it.
+        .bind(if n == 5 { 18i16 } else { 12 })
+        .bind(Uuid::now_v7())
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+        for tag in ["automation", "kids"] {
+            sqlx::query(
+                "insert into app_tags (app_id, tag_id) select $1, id from tags where slug = $2",
+            )
+            .bind(id)
+            .bind(tag)
+            .execute(&app.db)
+            .await
+            .unwrap();
+        }
+    }
+    let read = async || {
+        let body = body_json(app.send(req(Method::GET, "/v1/categories")).await).await;
+        move |slug: &str| {
+            let c = body
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["slug"] == slug)
+                .unwrap()
+                .clone();
+            (c["apps"].as_i64().unwrap(), c["shown"].as_bool().unwrap())
+        }
+    };
+    let now = read().await;
+    assert_eq!(now("tools"), (5, true));
+    assert_eq!(now("games"), (0, true), "Games always shows");
+    assert_eq!(
+        now("family"),
+        (0, false),
+        "rated 12+: not for Kids & Family"
+    );
+    assert_eq!(now("servers"), (0, false));
+    sqlx::query("update apps set status = 'draft' where slug = 'tool-0'")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(read().await("tools"), (4, false));
+}
+
 /// Kids & Family (migration 0089): right after Games, rated 7+ or under, without the themes that
 /// aren't for children; Kids moved there from Learning as the same tag, so apps keep it.
 #[sqlx::test(migrator = "slop_api::MIGRATOR")]
@@ -3597,7 +3657,11 @@ async fn the_api_can_serve_the_website(db: PgPool) {
         "{csp}"
     );
     assert_eq!(home.headers()["cache-control"], "no-cache");
-    assert!(text(home).await.contains("<title>SLAPorSLOP</title>"));
+    assert!(
+        text(home)
+            .await
+            .contains("<title>Apps and games made with AI · SLAPorSLOP</title>")
+    );
     // Browser-side routes get the app; real files are served as they are.
     assert!(
         text(app.send(req(Method::GET, "/app/some-game")).await)

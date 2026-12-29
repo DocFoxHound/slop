@@ -76,8 +76,8 @@ struct TagRef {
 }
 
 #[derive(Serialize, sqlx::FromRow)]
-struct Category {
-    slug: String,
+pub(crate) struct Category {
+    pub(crate) slug: String,
     name: String,
     description: String,
     /// Kids & Family: under this category and its tags the store lists only apps rated at most
@@ -88,18 +88,55 @@ struct Category {
     excluded_labels: Vec<String>,
     #[sqlx(json)]
     tags: Vec<TagRef>,
+    /// How many apps this viewer finds in it.
+    apps: i64,
+    /// Whether the store's menus and front page show it: enough apps (`category_min_apps`), or
+    /// Games, which the store is mostly about.
+    pub(crate) shown: bool,
 }
 
-async fn list_categories(State(state): State<AppState>) -> ApiResult<Json<Vec<Category>>> {
-    let categories = sqlx::query_as(
-        "select c.slug, c.name, c.description, c.max_age, c.excluded_labels,
-                coalesce((select json_agg(json_build_object('slug', t.slug, 'name', t.name) order by t.name)
-                          from tags t where t.category_id = c.id), '[]') as tags
-         from categories c order by c.position",
+async fn list_categories(
+    State(state): State<AppState>,
+    MaybeUser(user): MaybeUser,
+    headers: HeaderMap,
+) -> ApiResult<Json<Vec<Category>>> {
+    let policy = ViewerPolicy::resolve(&state.db, &state.config, user.as_ref(), &headers).await?;
+    Ok(Json(categories(&state, policy).await?))
+}
+
+/// Every category in the store's order, with what this viewer finds in each (the same apps as
+/// `GET /apps?category=`).
+pub(crate) async fn categories(state: &AppState, policy: ViewerPolicy) -> ApiResult<Vec<Category>> {
+    let rules = state.config.catalog;
+    // Counted for every category in one pass over the store: this is on nearly every store page,
+    // and a count per category took a second with a few thousand apps.
+    let mut qb =
+        QueryBuilder::new("with there as materialized (select a.id, a.min_age, a.content_labels, ");
+    push_has_server(&mut qb, rules, policy);
+    qb.push(" as has_server from apps a where a.parent_app_id is null and ");
+    push_store_visible(&mut qb, rules, policy);
+    qb.push(
+        "), tagged as (
+             select t.category_id, at.app_id from app_tags at join tags t on t.id = at.tag_id
+             union
+             select c.id, there.id from categories c, there where there.has_server and c.slug = ",
     )
-    .fetch_all(&state.db)
-    .await?;
-    Ok(Json(categories))
+    .push_bind(SERVERS_CATEGORY)
+    .push(
+        "), counted as (
+             select c.id, count(*) as apps
+             from tagged join there on there.id = tagged.app_id join categories c on c.id = tagged.category_id
+             where there.min_age <= coalesce(c.max_age, 18) and not (there.content_labels && c.excluded_labels)
+             group by c.id)
+         select c.slug, c.name, c.description, c.max_age, c.excluded_labels,
+                coalesce((select json_agg(json_build_object('slug', t.slug, 'name', t.name) order by t.name)
+                          from tags t where t.category_id = c.id), '[]') as tags,
+                coalesce(n.apps, 0) as apps,
+                c.slug = 'games' or coalesce(n.apps, 0) >= ",
+    )
+    .push_bind(i64::from(rules.category_min_apps))
+    .push(" as shown from categories c left join counted n on n.id = c.id order by c.position");
+    Ok(qb.build_query_as().fetch_all(&state.db).await?)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2395,7 +2432,7 @@ async fn update_app(
         {
             return Err(ApiError::Conflict(
                 "players already have this app, so moving it to another repository is reviewed \
-                 first: request the move from Manage"
+                 first: request the move under Settings"
                     .into(),
             ));
         }

@@ -426,7 +426,11 @@ async fn run(db: &PgPool) -> anyhow::Result<()> {
         discord: None,
         trusted_origins: vec![],
         country_header: None,
-        catalog: CatalogRules::default(),
+        // The seed's few apps still show every category; store-front.e2e.ts answers the rest itself.
+        catalog: CatalogRules {
+            category_min_apps: 0,
+            ..Default::default()
+        },
         releases: ReleaseConfig {
             signing_key: Some(slop_manifest::ed25519_dalek::SigningKey::from_bytes(
                 &[7; 32],

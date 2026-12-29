@@ -249,10 +249,28 @@ async fn search_engines_find_the_live_site_only(db: PgPool) {
     assert_eq!(res.headers()["x-robots-tag"], "noindex");
 
     let test_server = website(db, "https://dev.slaporslop.games").await;
+    // A test server lets them in, to be told on every answer not to list it: one that's kept out
+    // never reads that, and keeps what it listed before.
     assert_eq!(
         get(&test_server, "/robots.txt").await,
-        "User-agent: *\nDisallow: /\n"
+        "User-agent: *\nDisallow:\n"
     );
+    for path in [
+        "/app/castle-rock",
+        "/",
+        "/logo.svg",
+        "/v1/categories",
+        "/robots.txt",
+    ] {
+        let res = test_server.send(req(Method::GET, path)).await;
+        assert_eq!(res.headers()["x-robots-tag"], "noindex", "{path}");
+        let live = app.send(req(Method::GET, path)).await;
+        assert_eq!(
+            live.headers().contains_key("x-robots-tag"),
+            path.starts_with("/v1"),
+            "{path}"
+        );
+    }
     assert!(
         get(&test_server, "/app/castle-rock")
             .await

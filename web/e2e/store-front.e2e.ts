@@ -68,6 +68,37 @@ test("visitors get the intro and the test-server note; signed-in players get For
   await expect(pat.getByRole("note").filter({ hasText: "Test server." })).toBeVisible();
 });
 
+test("games that play in the browser come first for a visitor; thin categories aren't shown", async ({ browser }) => {
+  const visitor = await browser.newPage();
+  await visitor.goto("/");
+  const play = visitor.getByRole("region", { name: "Play now" });
+  await expect(play.locator(".tile").filter({ hasText: "Orbit Tap" })).toBeVisible();
+  await expect(play.getByRole("link", { name: "See all →" })).toHaveAttribute("href", "/search?runs_on=browser");
+  // Before every other shelf.
+  await expect(visitor.locator(".section-h h2").first()).toHaveText("Play now, in your browser");
+
+  // A young store: only Games has enough in it. The rest leave the front page, the bar and More.
+  await patchJson(visitor, path("/v1/categories"), (list) =>
+    (list as unknown as Array<{ slug: string }>).map((c) => ({ ...c, apps: c.slug === "games" ? 2 : 0, shown: c.slug === "games" })) as never,
+  );
+  await visitor.reload();
+  const bar = visitor.getByRole("navigation", { name: "Store" });
+  await expect(play).toBeVisible();
+  await expect(bar.getByRole("link", { name: "Games" })).toBeVisible();
+  await expect(bar.getByRole("link", { name: "Utilities" })).toHaveCount(0);
+  await expect(bar.getByRole("link", { name: "Kids & Family" })).toHaveCount(0);
+  await expect(visitor.getByRole("heading", { name: "Browse by category" })).toHaveCount(0);
+  await bar.getByRole("button", { name: "More" }).click();
+  await expect(bar.getByRole("link", { name: "Coming soon & beta" })).toBeVisible();
+  await expect(bar.getByRole("link", { name: "Tools" })).toHaveCount(0);
+  await visitor.goto("/browse");
+  await expect(visitor.getByRole("heading", { name: "Games", level: 2 })).toBeVisible();
+  await expect(visitor.getByRole("heading", { name: "Tools", level: 2 })).toHaveCount(0);
+  // Its own page still works.
+  await visitor.goto("/browse/tools");
+  await expect(visitor.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
+});
+
 test("For you says what it's based on, or that it isn't personal yet, and hides when it fails", async ({ browser }) => {
   // Pat has a library and votes.
   const pat = await browser.newPage();
@@ -330,11 +361,11 @@ test("a shelf that fails to load offers Try again; empty shelves say so", async 
   await page.reload();
   await expect(shelfAfter(page, "Popular this month")).toHaveText("Nothing to play yet.");
   await expect(shelfAfter(page, "Coming soon & in beta")).toHaveText("Nothing upcoming right now.");
-  await expect(shelfAfter(page, "Most Slaps right now")).toHaveText("Not enough recent votes yet.");
-  await expect(shelfAfter(page, "Community branches worth installing")).toHaveText("No community builds yet.");
   await expect(shelfAfter(page, "New & updated")).toHaveText("Nothing released yet. Be the first to publish.");
   await expect(shelfAfter(page, "New & updated").getByRole("link", { name: "Be the first to publish" })).toHaveAttribute("href", "/publish");
   // Shelves that are only for when there's something: gone.
-  await expect(section(page, "New and barely seen")).toHaveCount(0);
+  for (const title of ["Play now, in your browser", "Most Slaps right now", "Community branches worth installing", "New and barely seen"]) {
+    await expect(section(page, title)).toHaveCount(0);
+  }
   await expect(section(page, "Fresh slop")).toHaveCount(0);
 });
