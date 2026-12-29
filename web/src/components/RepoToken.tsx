@@ -7,6 +7,7 @@ import { useState } from "react";
 import { api, ApiError, type RepoTokenInput, type RepoTokenKind } from "../api";
 import { formatDate } from "../format";
 import { useLoad } from "../hooks";
+import { Fold } from "./Fold";
 import { ErrorState } from "./ui";
 
 const HOSTS: Record<RepoTokenKind, { label: string; how: string }> = {
@@ -67,7 +68,7 @@ export function TokenFields({ value, onChange }: { value: RepoTokenInput; onChan
   );
 }
 
-/** The Manage page's panel: whether a token is saved, and replacing or removing it. */
+/** In Settings: whether a token is saved, and replacing or removing it. */
 export function RepoAccessPanel({ slug, repoUrl }: { slug: string; repoUrl: string }) {
   const status = useLoad(() => api.repoToken.status(slug), [slug]);
   const [value, setValue] = useState<RepoTokenInput>({ kind: guessKind(repoUrl), token: "" });
@@ -90,8 +91,7 @@ export function RepoAccessPanel({ slug, repoUrl }: { slug: string; repoUrl: stri
     }
   };
   return (
-    <section className="panel panel-pad">
-      <h2>Private repository access</h2>
+    <Fold id="repository-access" title="Private repository access" state={s.saved ? "Token saved" : "No token yet"} open={s.available && !s.saved}>
       {!s.available ? (
         <p className="muted">This server can't keep repository tokens yet.</p>
       ) : (
@@ -121,6 +121,6 @@ export function RepoAccessPanel({ slug, repoUrl }: { slug: string; repoUrl: stri
           {error}
         </p>
       )}
-    </section>
+    </Fold>
   );
 }

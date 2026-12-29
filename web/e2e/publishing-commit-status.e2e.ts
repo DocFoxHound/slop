@@ -8,7 +8,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page, Route } from "@playwright/test";
 
 import type { AppChange, CommitStatus, ManageOverview } from "../src/api";
-import { expect, signIn, test } from "./fixtures";
+import { expect, openFold, signIn, test } from "./fixtures";
 import { answer, apiError, call, createApp, fakeRepo, readNotices, uniq } from "./publishing-helpers";
 
 test.describe.configure({ mode: "serial" });
@@ -17,7 +17,7 @@ test.describe.configure({ mode: "serial" });
 const slug = uniq("pub-status");
 const title = `Status Lights ${slug.slice(-4)}`;
 const repo = fakeRepo("mia", slug);
-const manage = `/publish/${slug}/manage`;
+const manage = `/publish/${slug}/settings`;
 const GITHUB = "https://github.com/apps/slaporslop/installations/new";
 
 const off: CommitStatus = {
@@ -47,14 +47,12 @@ test.afterAll(async () => {
   await readNotices("maker", slug);
 });
 
-/** Opens Manage as Mia with `status` as the answer's `commit_status`, and returns the panel. */
+/** Opens Settings as Mia with `status` as the answer's `commit_status`, and returns the panel. */
 async function open(page: Page, status: CommitStatus) {
   await page.unroute(`**/v1/apps/${slug}/manage`);
   await answer(page, `/v1/apps/${slug}/manage`, { ...overview, commit_status: status }, 200, "GET");
   await page.goto(manage);
-  const panel = page.getByRole("region", { name: "Results on GitHub" });
-  await expect(panel).toBeVisible();
-  return panel;
+  return openFold(page, "Results on GitHub");
 }
 
 /** Answers the switch with `reply(on)`, after `delay` ms, and keeps every body the page sent. */
@@ -80,7 +78,7 @@ test("nothing shows while the server doesn't offer it, and the App's sentence st
   expect(overview).not.toHaveProperty("commit_status");
   await expect(call("maker", "PUT", `/v1/apps/${slug}/commit-status`, { on: true })).rejects.toThrow(/answered 404/);
 
-  // The Updates box offers the App as before; what it says the App does is true with or without
+  // The Automatic pickup box offers the App as before; what it says the App does is true with or without
   // results on GitHub.
   const settings = await call<Record<string, unknown>>("maker", "GET", `/v1/apps/${slug}/update-settings`);
   await answer(
@@ -91,10 +89,11 @@ test("nothing shows while the server doesn't offer it, and the App's sentence st
     "GET",
   );
   await signIn(page, "maker");
-  await page.goto(manage);
-  const updates = page.locator("section").filter({ has: page.getByRole("heading", { name: "Updates", exact: true }) });
+  await page.goto(`/publish/${slug}/releases`);
+  const updates = page.locator("section").filter({ has: page.getByRole("heading", { name: "Automatic pickup", exact: true }) });
   await expect(updates.getByText(/It reads your releases and code, and never changes them\./)).toBeVisible();
   await expect(updates.getByText(/only reads/)).toHaveCount(0);
+  await page.goto(manage);
   await expect(page.getByRole("heading", { name: "Repository", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Results on GitHub" })).toHaveCount(0);
 });
@@ -106,8 +105,8 @@ test("switching it on and off", async ({ page }) => {
   await expect(box).not.toBeChecked();
   await expect(box).toBeEnabled();
   // Before switching it on, the maker reads that anyone who sees the commit sees the result.
-  await expect(panel.getByText(/Anyone who can see the commit on GitHub sees it, also when a release isn't approved/)).toBeVisible();
-  await expect(panel.getByText(/It never says why\./)).toBeVisible();
+  await expect(panel.getByText(/^Anyone who can see the commit on GitHub sees it, also when a release isn't approved/)).toBeVisible();
+  await expect(panel.getByText(/It never says why\.$/)).toBeVisible();
   // The live region is there, empty, before anything happens in it.
   await expect(panel.getByRole("status")).toHaveText("");
 
@@ -133,7 +132,7 @@ test("a permission not accepted on GitHub: what to accept and where, then Check 
   await expect(checkbox(panel)).toBeChecked();
 
   const results = await new AxeBuilder({ page })
-    .include('section[aria-labelledby="commit-status-title"]')
+    .include('#commit-status')
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
   const serious = results.violations
@@ -248,9 +247,9 @@ test("switched off once the App is gone, focus moves from the switch to the inst
   await expect(panel.getByRole("status")).toContainText("To use this, install SLAPorSLOP's GitHub App on this repository first.");
 });
 
-test("a change elsewhere on Manage brings each side panel back once", async ({ page }) => {
+test("a change elsewhere in Settings keeps the panel, once", async ({ page }) => {
   await signIn(page, "maker");
-  // A waiting request to cancel: cancelling it is one of the changes that redraw the side panels.
+  // A waiting request to cancel, which reads everything on the page again.
   const change: AppChange = {
     id: "0190f000-0000-7000-8000-000000000001",
     kind: "repo",
@@ -265,35 +264,21 @@ test("a change elsewhere on Manage brings each side panel back once", async ({ p
     automatic: false,
   };
   let changes = [change];
-  // The Updates panel's answer changes with it, so the redrawn panel can be told from the old one.
-  const settings = await call<Record<string, unknown>>("maker", "GET", `/v1/apps/${slug}/update-settings`);
-  let watched = false;
   await page.unroute(`**/v1/apps/${slug}/manage`);
   await page.route(`**/v1/apps/${slug}/manage`, (route: Route) =>
     route.request().method() !== "GET"
       ? route.fallback()
       : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...overview, changes, commit_status: on }) }),
   );
-  await page.route(`**/v1/apps/${slug}/update-settings`, (route: Route) =>
-    route.request().method() !== "GET"
-      ? route.fallback()
-      : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...settings, watch_releases: watched }) }),
-  );
   await page.route(`**/v1/apps/${slug}/changes/${change.id}/cancel`, (route: Route) => {
     changes = [{ ...change, status: "cancelled" }];
-    watched = true;
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(changes[0]) });
   });
   await page.goto(manage);
-  const auto = page.getByRole("checkbox", { name: /Pick up new GitHub releases/ });
-  await expect(auto).not.toBeChecked();
   await expect(page.getByRole("heading", { name: "Results on GitHub" })).toBeVisible();
 
   await page.getByRole("button", { name: "Cancel request" }).click();
   await expect(page.getByText("CANCELLED")).toBeVisible();
-  // One Updates panel, the redrawn one (a stale copy would make this match two checkboxes).
-  await expect(auto).toBeChecked();
-  await expect(page.getByRole("heading", { name: "Updates", exact: true })).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Results on GitHub" })).toHaveCount(1);
 });
 

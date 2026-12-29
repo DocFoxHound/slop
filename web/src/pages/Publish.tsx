@@ -29,6 +29,7 @@ import {
 } from "../api";
 import { AppIcon, appIconProps } from "../components/AppIcon";
 import { DonationsPanel } from "../components/DonationsManage";
+import { Fold, openFold } from "../components/Fold";
 import { HandoffError, HandoffNotice, HandoffWaiting, useHandoff } from "../components/Handoff";
 import { LicensePicker } from "../components/LicensePicker";
 import { LinkSignIn } from "../components/LinkSignIn";
@@ -38,7 +39,7 @@ import { guessKind, isGithub, TokenFields } from "../components/RepoToken";
 import { MediaEditor } from "../components/MediaEditor";
 import { MakerFrame } from "../components/MakerFrame";
 import { ReleaseDateField, releaseDateChanges, releaseDateValue } from "../components/ReleaseDateField";
-import { currentStep, progressSteps, STEP_ICON, STEP_LABEL, type Step } from "../components/PublishProgress";
+import { currentStep, progressSteps, statusHeadline, STEP_ICON, STEP_LABEL, type Step } from "../components/PublishProgress";
 import { ErrorState, ExternalLink, Loading } from "../components/ui";
 import { CONTENT_LABEL, ONLINE_LABEL, playsInBrowser } from "../format";
 import { useDocumentTitle, useInterval, useLoad } from "../hooks";
@@ -90,7 +91,7 @@ export function Publish() {
   const moving = mine.data?.some((a) => a.current.state === "active" || a.latest?.status === "awaiting_review") ?? false;
   useInterval(mine.reload, checking ? 15_000 : moving ? 60_000 : null);
   // Released and beta apps without donations get a pointer to where they're turned on (the
-  // Get paid section of the app's Edit store page).
+  // Get paid section of the app's Store page tab).
   const offerable = (mine.data ?? []).filter((a) => a.app.stage !== "coming_soon").map((a) => a.app.slug);
   const donations = useLoad(() => loadDonations(offerable), [offerable.join(",")]);
 
@@ -109,13 +110,8 @@ export function Publish() {
             + New app
           </Link>
         </div>
-      <PasskeyNotice />
       </div>
       <PublishTabs on="apps" />
-      <p className="muted">
-        Each app goes through the same steps: a store page, a release (for a browser game, its play address), SLAPorSLOP's
-        checks, then you publish it and put the app in the store. This is where each one is.
-      </p>
       <InviteNotice />
       <NewAppLimitNotice />
       {mine.error && <ErrorState error={mine.error} onRetry={mine.reload} />}
@@ -135,7 +131,7 @@ export function Publish() {
               <div>
                 <div className="title-row">
                   <AppIcon {...appIconProps(app)} size={24} />
-                  <Link to={`/app/${app.slug}`}>
+                  <Link to={`/publish/${app.slug}/manage`}>
                     <b>{app.title}</b>
                   </Link>
                   {app.server_for ? (
@@ -151,9 +147,10 @@ export function Publish() {
                   {latest && <span className="muted small">v{latest.version}</span>}
                 </div>
                 <div className="small">
-                  {statusHeadline(current)} <span className="step-state">{current.stateLabel ?? STEP_LABEL[current.state]}</span>
+                  {statusHeadline(current)}
+                  {current.state !== "done" && <span className="step-state">{current.stateLabel ?? STEP_LABEL[current.state]}</span>}
                 </div>
-                <div className="muted small">{current.detail}</div>
+                {current.state !== "done" && <div className="muted small">{current.detail}</div>}
                 {current.more && <div className="muted small step-more">{current.more}</div>}
                 {!app.server_for && donationsOff(donations.data?.[app.slug]) && (
                   <div className="small donations-off">
@@ -166,14 +163,14 @@ export function Publish() {
               </div>
             </div>
             <div className="row-actions">
-              <Link className="btn small" to={`/publish/${app.slug}/manage`}>
+              <Link className="btn small ghost" to={`/publish/${app.slug}`}>
+                Store page
+              </Link>
+              <Link className="btn small ghost" to={`/publish/${app.slug}/releases`}>
+                Releases
+              </Link>
+              <Link className="btn small slime" to={`/publish/${app.slug}/manage`}>
                 Manage
-              </Link>
-              <Link className="btn small" to={`/publish/${app.slug}`}>
-                Edit page
-              </Link>
-              <Link className="btn small slime" to={`/publish/${app.slug}/releases`}>
-                Releases &amp; progress
               </Link>
             </div>
           </li>
@@ -188,6 +185,7 @@ export function Publish() {
           <CopyLine text={startPrompt(siteAddress(), "publish")} label="Copy the line for your AI assistant" />
         </section>
       )}
+      <PasskeyNotice />
     </div>
   );
 }
@@ -226,16 +224,6 @@ async function loadDonations(slugs: string[]): Promise<Record<string, DonationSe
 /** Donations could be on for this app, but aren't (a private app takes none). */
 function donationsOff(s: DonationSettings | null | undefined): boolean {
   return Boolean(s && !s.donations_on && !s.private && s.payments !== "off");
-}
-
-function statusHeadline(step: Step): string {
-  if (step.state === "problem") return `Stuck at: ${step.title}`;
-  if (step.state === "done") return "In the store";
-  if (step.title === "Release") return "Next: submit a release";
-  if (step.title === "Play address") return "Next: add the play address";
-  if (step.title === "Publish" && step.state === "active") return "Next: publish it";
-  if (step.title === "In the store" && step.action === "list") return "Next: put it in the store";
-  return `Waiting on: ${step.title}`;
 }
 
 const EMPTY: NewApp = {
@@ -539,9 +527,8 @@ function EditorForm({
         />
       )}
       <form className="maker-form" onSubmit={(e) => void submit(e)}>
-        <div className="maker-cols">
           <div className="maker-main">
-            <section className="panel panel-pad form" aria-labelledby="basics-title">
+            <section id="basics" className="panel panel-pad form" aria-labelledby="basics-title">
               <h2 id="basics-title">Basics</h2>
               {field(
                 "title",
@@ -689,7 +676,7 @@ function EditorForm({
               )}
             </section>
 
-            <section className="panel panel-pad form" aria-labelledby="source-title">
+            <section id="source" className="panel panel-pad form" aria-labelledby="source-title">
               <h2 id="source-title">Source and licence</h2>
               {field(
                 "repo_url",
@@ -705,10 +692,10 @@ function EditorForm({
                 repoLocked && existing ? (
                   <>
                     Players already have this app, so moving it is checked by SLAPorSLOP staff first.{" "}
-                    <Link to={`/publish/${existing.slug}/manage`}>Request a move from Manage</Link>.
+                    <Link to={`/publish/${existing.slug}/settings#repository`}>Request a move in Settings</Link>.
                   </>
                 ) : (
-                  "Yours: owned by an account you've linked (GitHub, GitLab, Bitbucket), an organization you own, or proved with a code in its README on any other host. Collaborators can't publish someone else's repository."
+                  "Yours, or your organization's: on an account you've linked, or proved with a code in its README."
                 ),
               )}
               {needsToken && (
@@ -734,7 +721,7 @@ function EditorForm({
               />
             </section>
 
-            <section className="panel panel-pad form" aria-label="Tags">
+            <section id="tags" className="panel panel-pad form" aria-label="Tags">
               <TagPicker
                 categories={categories}
                 value={form.tags}
@@ -745,10 +732,8 @@ function EditorForm({
                 error={error?.field === "tags" ? error.message : undefined}
               />
             </section>
-          </div>
 
-          <div className="maker-side">
-            <section className="panel panel-pad form" aria-labelledby="rating-title">
+            <section id="rating" className="panel panel-pad form" aria-labelledby="rating-title">
               <h2 id="rating-title">Age and content</h2>
               {field(
                 "min_age",
@@ -763,7 +748,7 @@ function EditorForm({
               />
             </section>
 
-            <section className="panel panel-pad form" aria-label="Runs on">
+            <section id="runs-on" className="panel panel-pad form" aria-label="Runs on">
               <PlatformPicker
                 value={form.platforms}
                 onChange={(p) => set("platforms", p)}
@@ -778,7 +763,7 @@ function EditorForm({
               />
               {inBrowser && !existing && (
                 <label>
-                  Play address{form.stage === "coming_soon" && <span className="muted"> (optional for Coming soon)</span>}
+                  <span>Play address{form.stage === "coming_soon" && <span className="muted"> (optional for Coming soon)</span>}</span>
                   <input
                     type="url"
                     value={playAddress}
@@ -810,7 +795,18 @@ function EditorForm({
                 ))}
             </section>
 
-            <section className="panel panel-pad form" aria-label={inBrowser ? "Online" : "Online and sandbox mode"}>
+            <Fold
+              id="online"
+              className="form"
+              title={inBrowser ? "Online" : "Online and sandbox mode"}
+              state={[
+                form.online?.length ? form.online.map((k) => ONLINE_LABEL[k]).join(", ") : "Doesn't go online",
+                !inBrowser && form.sandbox_ready && "works in sandbox mode",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              open={error?.field === "online" || error?.field === "online_hosts"}
+            >
               <OnlinePicker
                 value={form.online ?? []}
                 onChange={(v) => set("online", v)}
@@ -821,14 +817,21 @@ function EditorForm({
               />
               {/* A website has no sandbox mode: nothing of it runs in the SLAPorSLOP app. */}
               {!inBrowser && <SandboxReadyCheck checked={form.sandbox_ready ?? false} onChange={(v) => set("sandbox_ready", v)} />}
-            </section>
+            </Fold>
 
-            <section className="panel panel-pad form" aria-labelledby="players-title">
-              <h2 id="players-title">For players</h2>
+            <Fold
+              id="for-players"
+              className="form"
+              title="Bug reports and accessibility"
+              state={`Bug reports ${(form.bug_reports ?? true) ? "on" : "off"} · ${
+                form.accessibility?.length ? `${form.accessibility.length} accessibility ${form.accessibility.length === 1 ? "feature" : "features"}` : "no accessibility features"
+              }`}
+            >
               <label className="check">
-                <input type="checkbox" checked={form.bug_reports ?? true} onChange={(e) => set("bug_reports", e.target.checked)} />{" "}
-                Take bug reports from players on SLAPorSLOP (you see them on the Manage page; turn off if you only use your own issue
-                tracker)
+                <input type="checkbox" checked={form.bug_reports ?? true} onChange={(e) => set("bug_reports", e.target.checked)} />
+                <span>
+                  Take bug reports from players <span className="muted small">(they arrive on the Players tab)</span>
+                </span>
               </label>
               <fieldset>
                 <legend>Accessibility</legend>
@@ -851,19 +854,24 @@ function EditorForm({
                   </label>
                 ))}
               </fieldset>
-            </section>
+            </Fold>
 
             {!isMod && !inBrowser && (
-              <section className="panel panel-pad form" aria-label="Mods">
+              <Fold
+                id="mods"
+                className="form"
+                title="Mods"
+                state={form.mods_folder ? `From ${form.mods_folder.path}` : "None, or SLOP_MODS"}
+                open={error?.field === "mods_folder"}
+              >
                 <ModsFolderPicker
                   value={form.mods_folder ?? null}
                   onChange={(v) => set("mods_folder", v)}
                   error={error?.field === "mods_folder" ? error.message : undefined}
                 />
-              </section>
+              </Fold>
             )}
           </div>
-        </div>
 
         <div className="save-bar">
           <div className="actions">
@@ -885,15 +893,13 @@ function EditorForm({
         </div>
         {!existing && (
           <p className="muted small new-app-pictures">
-            Pictures come next: your app's icon, thumbnail, screenshots and videos live in your repository, listed in{" "}
-            <code>.slop/media.json</code>. Add them right after creating the draft, on its Edit store page; see{" "}
-            <Link to="/publish/guide#pictures-and-videos">Pictures and videos</Link>.
+            Next, on the draft's Store page tab: <Link to="/publish/guide#pictures-and-videos">pictures and videos</Link>.
           </p>
         )}
         {!existing && form.visibility !== "private" && (
           <p className="muted small new-app-donations">
-            Getting paid: players can donate to you once it's in Beta or released. The draft's Edit store page has a{" "}
-            <b>Get paid</b> section to set it up with Stripe (18 or older; SLAPorSLOP's fee is 5%).
+            Also there: <b>Get paid</b>, for donations through Stripe once it's in Beta or released (18 or older; SLAPorSLOP's
+            fee is 5%).
           </p>
         )}
       </form>
@@ -904,12 +910,8 @@ function EditorForm({
         </p>
       )}
       {existing && !existing.server_game && (
-        <div className="maker-cols">
           <div className="maker-main">
             <MediaEditor app={existing} />
-          </div>
-          <div className="maker-side">
-            {!existing.branch && !playsInBrowser(existing) && <ServersPanel game={existing} />}
             {/* Getting paid is part of the page (owner decision 2026-10-25): its state and every
                 step to set it up, right here. */}
             {!existing.private && (
@@ -924,8 +926,8 @@ function EditorForm({
                 }
               />
             )}
+            {!existing.branch && !playsInBrowser(existing) && <ServersPanel game={existing} />}
           </div>
-        </div>
       )}
     </>
   );
@@ -933,7 +935,10 @@ function EditorForm({
   if (existing) {
     return (
       <MakerFrame app={existing} tab="page">
-        {body}
+        <div className="editor">
+          <EditorIndex app={existing} browser={inBrowser} mod={isMod} />
+          <div>{body}</div>
+        </div>
       </MakerFrame>
     );
   }
@@ -944,8 +949,46 @@ function EditorForm({
       </div>
       <h1 className="page-title">New app</h1>
       <InviteNotice />
-      {body}
+      <div className="editor-alone">{body}</div>
     </div>
+  );
+}
+
+/** The parts of the store page, down the side: what's saved together first, then what saves itself. */
+function EditorIndex({ app, browser, mod }: { app: AppDetail; browser: boolean; mod: boolean }) {
+  const parts: Array<[string, string]> = [
+    ["basics", "Basics"],
+    ["source", "Source and licence"],
+    ["tags", "Tags"],
+    ["rating", "Age and content"],
+    ["runs-on", "Runs on"],
+    ["online", "Online"],
+    ["for-players", "Bugs, accessibility"],
+    ...(!mod && !browser ? ([["mods", "Mods"]] as Array<[string, string]>) : []),
+    ...(!app.server_game
+      ? ([
+          ["pictures", "Pictures & videos"],
+          ...(app.private ? [] : [["donations", "Get paid"]]),
+          ...(!app.branch && !browser ? [["servers", "Dedicated server"]] : []),
+        ] as Array<[string, string]>)
+      : []),
+  ];
+  return (
+    <nav className="editor-index" aria-label="Parts of the store page">
+      {parts.map(([id, name]) => (
+        <Link
+          key={id}
+          to={{ hash: id }}
+          replace
+          onClick={() => {
+            openFold(id);
+            document.getElementById(id)?.scrollIntoView({ block: "start" });
+          }}
+        >
+          {name}
+        </Link>
+      ))}
+    </nav>
   );
 }
 
@@ -980,7 +1023,7 @@ export function ContentLabelPicker({
     <fieldset className="tag-picker">
       <legend>Content labels</legend>
       <p className="muted small">
-        Tick any that apply, so players know what to expect. Sexually explicit content isn't allowed on SLAPorSLOP at all.
+        Tick any that apply. Sexually explicit content isn't allowed on SLAPorSLOP at all.
         {locked.length > 0 && " The original's labels stay on."}
       </p>
       <div className="chips">
@@ -1032,15 +1075,12 @@ export function OnlinePicker({
       <legend>Online</legend>
       {browser ? (
         <p className="muted small">
-          Beyond your own site, tick everything your game connects to: other servers, or other players. Players see this on
-          your store page. Leave it empty if it only uses your site.
+          Tick everything your game connects to beyond your own site. Players see this on your store page.
         </p>
       ) : (
         <p className="muted small">
-          Tick everything your app connects to. SLAPorSLOP checks your code but can't check servers, so players see this on your
-          store page with a suggestion to use sandbox mode. Leave it empty if your app never goes online (Slop Pulse doesn't
-          count). The source check notes networking code an app doesn't declare. See{" "}
-          <Link to="/publish/guide#online-play-and-mods">Online play and mods</Link>.
+          Tick everything your app connects to (Slop Pulse doesn't count). Players see this on your store page.{" "}
+          <Link to="/publish/guide#online-play-and-mods">More about it</Link>.
         </p>
       )}
       <div className="chips">
@@ -1088,11 +1128,14 @@ export function parseHosts(online: OnlineKind[], text: string): string[] {
 export function SandboxReadyCheck({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="check">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> Works in sandbox mode
-      <span className="hint">
-        It keeps local saves, settings and logs only in SLOP_SAVE_DIR when that's set, and runs with no access to the rest of
-        the computer. SLAPorSLOP's source check looks for it in every release. See{" "}
-        <Link to="/publish/guide#saves-and-sandbox-mode">Saves and sandbox mode</Link>.
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        Works in sandbox mode
+        <span className="hint">
+          {" "}
+          It saves only in SLOP_SAVE_DIR, and needs nothing else on the computer.{" "}
+          <Link to="/publish/guide#saves-and-sandbox-mode">How to support it</Link>.
+        </span>
       </span>
     </label>
   );
@@ -1115,8 +1158,7 @@ export function ModsFolderPicker({
     <fieldset>
       <legend>Mods</legend>
       <p className="muted small">
-        If your game loads mods, say where it looks for them, and players' mods from SLAPorSLOP go there: SLAPorSLOP keeps only mods
-        approved on SLAPorSLOP in that folder, read-only in sandbox mode. Or read <code>SLOP_MODS</code> instead. See{" "}
+        Where your game looks for mods: players' mods from SLAPorSLOP go there.{" "}
         <Link to="/publish/guide#loading-mods-in-your-game">Loading mods in your game</Link>.
       </p>
       {(
@@ -1240,10 +1282,8 @@ export function PlatformPicker({
       )}
       {browser ? (
         <p className="notice small browser-note">
-          Players press Play and your website opens in their browser. SLAPorSLOP checks the address, not what the site serves:
-          it can't build, sign or scan a website, so your store page never says scanned or built from source. Votes count by the
-          days people played. No sandbox mode, save folder or mods. See{" "}
-          <Link to="/publish/guide#browser-games">Browser games</Link>.
+          Players press Play and your website opens. SLAPorSLOP checks the address, not what the site serves, so your store page
+          never says scanned or built from source. <Link to="/publish/guide#browser-games">More about browser games</Link>.
         </p>
       ) : (
         <PlatformBoxes value={value} onChange={onChange} has={has} linuxNeedsPackage={linuxNeedsPackage} />
@@ -1369,7 +1409,7 @@ function RepoOwnership({ repoUrl, token }: { repoUrl: string; token?: RepoTokenI
 }
 
 /**
- * "Dedicated server (optional)" on a game's Edit store page (docs/DEDICATED-SERVERS.md §6): the
+ * "Dedicated server (optional)" on a game's Store page tab (docs/DEDICATED-SERVERS.md §6): the
  * programs players run on their own computer or a host so others can play, each its own app from
  * its own repository, shown on the game's store page.
  */
@@ -1412,8 +1452,7 @@ export function ServersPanel({ game }: { game: AppDetail }) {
     <section className="panel panel-pad form servers-panel" id="servers" aria-labelledby="servers-panel-title">
       <h2 id="servers-panel-title">Dedicated server (optional)</h2>
       <p className="muted small">
-        A program players run on their own computer or a host so others can play your game. It lives in its own repository and is
-        built and checked like any release. Not for servers only you run: for those, pick{" "}
+        A program players run themselves so others can play, from its own repository. For servers only you run, pick{" "}
         <b>{ONLINE_LABEL.own_servers}</b> under Online instead.
       </p>
       {servers.length > 0 && (
@@ -1424,7 +1463,7 @@ export function ServersPanel({ game }: { game: AppDetail }) {
                 <b>{s.title}</b> {s.status === "draft" && <span className="badge neutral">DRAFT</span>}
               </div>
               <p className="small">
-                <Link to={`/publish/${encodeURIComponent(s.slug)}/releases`}>Releases &amp; progress</Link> ·{" "}
+                <Link to={`/publish/${encodeURIComponent(s.slug)}/releases`}>Manage releases</Link> ·{" "}
                 <Link to={`/publish/${encodeURIComponent(s.slug)}`}>Edit</Link>
               </p>
             </li>

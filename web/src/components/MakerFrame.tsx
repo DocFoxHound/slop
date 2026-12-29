@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The maker's workspace for one app: its name and where it stands, the stage bar (Coming soon →
-// Beta → Released, moved on from here) and tabs between Manage, Edit store page, Releases, Builds
-// (Slop Build, Slop Check and signing; not for a browser game, which has nothing to build) and To
-// fix (what SLAPorSLOP's checks found). The pages lay their panels out in two columns inside it
-// (.maker-cols). The To fix tab counts what must or should be fixed, and Builds is marked while
-// it's the next step, so neither is missed (owner decision 2026-11-20).
+// The maker's workspace for one app: its name and where it stands, the stage bar until it's
+// released (Coming soon → Beta → Released, moved on from here), and its tabs, one job each:
+// Overview (what to do next; /manage), Store page, Builds (Slop Build, Slop Check and signing; not
+// for a browser game, which has nothing to build), Releases, To fix (what SLAPorSLOP's checks
+// found), Players (bug reports, news, ratings, history) and Settings (what's set once). The To fix
+// tab counts what must or should be fixed, and Builds is marked while it's the next step, so
+// neither is missed (owner decision 2026-11-20).
 
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -15,10 +16,9 @@ import { useLoad } from "../hooks";
 import { AppIcon, appIconProps } from "./AppIcon";
 import { InviteNotice } from "./Invite";
 import { NewAppLimitNotice } from "./NewAppLimit";
-import { ListInStore } from "./PublishProgress";
 import { StoreIcon } from "./StoreIcons";
 
-export type MakerTab = "manage" | "page" | "releases" | "builds" | "fixes";
+export type MakerTab = "manage" | "page" | "releases" | "builds" | "fixes" | "players" | "settings";
 
 /**
  * The To fix tab's count: the newest release's `must` and `should` items, red ("bad") when any
@@ -100,7 +100,7 @@ export function advanceHint(next: AppStage[], browser: boolean): { text: string;
   const moves = next.map((s) => MOVE_LABEL[s]).join(" or ");
   return browser
     ? { text: `${moves} once you've published a play address.`, link: "Add the play address" }
-    : { text: `${moves} once you've published a release.`, link: "Submit a release" };
+    : { text: `${moves} once you've published a release.`, link: "Send a release" };
 }
 
 /**
@@ -116,15 +116,6 @@ export function releaseDateNote(
     return { text: "The release date you gave has passed, so players no longer see it: give a new one, or clear it.", passed: true };
   }
   return { text: `Players see “${releaseDateText(app, now)}”.`, passed: false };
-}
-
-/** Whether the maker can put a draft in the store from here: a Coming soon page, or once a release
- *  is published (`canAdvance`). Private apps go public through SLAPorSLOP staff. Exported for tests. */
-export function canPutInStore(
-  app: Pick<AppDetail, "status" | "private" | "stage">,
-  published: boolean | undefined,
-): boolean {
-  return app.status === "draft" && !app.private && (app.stage === "coming_soon" || published === true);
 }
 
 export function MakerFrame({
@@ -160,11 +151,13 @@ export function MakerFrame({
   const base = `/publish/${app.slug}`;
   // [tab, its name, address, its name with its count or mark, for screen readers]
   const tabs: Array<[MakerTab, string, string, string?]> = [
-    ["manage", "Manage", `${base}/manage`],
-    ["page", "Edit store page", base],
-    ["releases", "Releases", `${base}/releases`],
+    ["manage", "Overview", `${base}/manage`],
+    ["page", "Store page", base],
     ...(browser ? [] : [["builds", "Builds", `${base}/builds`, next ? "Builds, the next step" : undefined] as [MakerTab, string, string, string?]]),
+    ["releases", "Releases", `${base}/releases`],
     ["fixes", "To fix", `${base}/fixes`, badge?.label],
+    ["players", "Players", `${base}/players`],
+    ["settings", "Settings", `${base}/settings`],
   ];
   return (
     <div className="page maker">
@@ -192,7 +185,6 @@ export function MakerFrame({
                 PLAYS IN THE BROWSER
               </span>
             )}
-            <span className="muted">slop/app/{app.slug}</span>
           </div>
         </div>
         <Link className="btn small" to={`/app/${app.slug}`}>
@@ -212,23 +204,6 @@ export function MakerFrame({
           onStageMoved?.();
         }}
       />
-      {/* The first listing is the maker's (the Releases page has it in its progress). */}
-      {tab === "manage" && canPutInStore(app, can) && (
-        <section className="panel panel-pad list-panel" aria-labelledby="list-title">
-          <h2 id="list-title">Not in the store yet</h2>
-          <p className="small">
-            Only you can see this draft. Put it in the store when you're ready for players to find it
-            {app.stage === "coming_soon" ? ": a Coming soon page needs no release." : "."}
-          </p>
-          <ListInStore
-            slug={app.slug}
-            onListed={() => {
-              own.reload();
-              onStageMoved?.();
-            }}
-          />
-        </section>
-      )}
       <nav className="maker-tabs" aria-label={`${app.title}: maker pages`}>
         {tabs.map(([key, label, to, named]) => (
           <Link
@@ -280,6 +255,8 @@ export function StageBar({
   const late = due ? daysUntil(due) < 0 : false;
   const hint = advanceHint(next, Boolean(app.plays_in_browser));
   const releaseNote = releaseDateNote(app);
+  // The last stage: its badge says so, and there's nothing to move on to.
+  if (next.length === 0) return null;
 
   const move = async (to: AppStage) => {
     setBusy(true);
@@ -310,9 +287,8 @@ export function StageBar({
               </span>
               <div>
                 <b>{STAGE_LABEL[s]}</b>
-                {state === "now" && <span className="muted small"> · now, since {formatDate(app.stage_entered_at)}</span>}
                 {state === "done" && <span className="sr-only"> (done)</span>}
-                <span className="stage-means muted small">{STAGE_MEANS[s]}</span>
+                {state === "now" && <span className="stage-means muted small">{STAGE_MEANS[s]}</span>}
               </div>
             </li>
           );
@@ -331,9 +307,7 @@ export function StageBar({
             {releaseNote.text} <Link to={`/publish/${app.slug}`}>{releaseNote.passed ? "Update the release date" : "Change it"}</Link>
           </p>
         )}
-        {next.length === 0 ? (
-          <p className="small muted">Released: the last stage.</p>
-        ) : canAdvance === false ? (
+        {canAdvance === false ? (
           <p className="small">
             {hint.text} {!onReleasesPage && <Link to={`/publish/${app.slug}/releases`}>{hint.link}</Link>}
           </p>

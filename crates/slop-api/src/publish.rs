@@ -1003,9 +1003,9 @@ pub async fn settle_after_upgrade(state: &crate::AppState) -> anyhow::Result<()>
                     category: "apps",
                     title: format!("{title}: players aren't held at {asked}"),
                     body: format!(
-                        "You asked to hold players at {asked}, then published {newest}, so players get {newest}. To hold them at an earlier version, ask again on the Manage page."
+                        "You asked to hold players at {asked}, then published {newest}, so players get {newest}. To hold them at an earlier version again, choose it on the Releases page."
                     ),
-                    link: format!("/publish/{slug}/manage"),
+                    link: format!("/publish/{slug}/releases#what-players-get"),
                     collapse_key: None,
                 },
             )

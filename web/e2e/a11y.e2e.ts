@@ -64,7 +64,7 @@ for (const [path, who] of pages) {
 }
 
 // Maker news (web/src/components/News.tsx): an app page with its News section and the news switch,
-// and Manage with the news form open.
+// and Players with the news form open.
 test.describe("maker news", () => {
   let shown = "";
   let writing = "";
@@ -96,9 +96,9 @@ test.describe("maker news", () => {
     await noSeriousProblems(page);
   });
 
-  test("Manage with the news form open has no serious accessibility problems", async ({ page }) => {
+  test("Players with the news form open has no serious accessibility problems", async ({ page }) => {
     await signIn(page, "maker2");
-    await page.goto(`/publish/${writing}/manage`);
+    await page.goto(`/publish/${writing}/players`);
     const news = page.getByRole("region", { name: "News", exact: true });
     await news.getByRole("button", { name: "Write news" }).click();
     await expect(news.getByRole("textbox", { name: "Headline", exact: true })).toBeFocused();

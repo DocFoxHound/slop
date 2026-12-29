@@ -69,10 +69,12 @@ function show(releases: Release[], plays_in_browser = false) {
 }
 
 describe("Publishing progress's lists", () => {
-  it("shows a download's files that weren't checked, open", () => {
+  it("shows a download's files that weren't checked, open among the checks", () => {
     show([release()]);
-    const files = screen.getByRole("list", { name: "Files checked: each file" });
-    expect(files.closest("details")).toBeNull();
+    // The checks fold as a whole (the release says what's wrong); in them, these files are open.
+    const files = screen.getByText("Windows (.zip)").closest("ul")!;
+    expect(files.getAttribute("aria-label")).toBe("Files checked: each file");
+    expect(files.closest("details")!.querySelector("summary")!.textContent).toBe("Every check");
     expect(files.textContent).toContain("Windows (.zip) Not checked");
     expect(files.textContent).toContain("Linux (.tar.gz) Not checked");
   });
@@ -102,8 +104,8 @@ describe("Publishing progress's lists", () => {
       ],
       true,
     );
-    const checks = screen.getByRole("list", { name: "Address checked: each check" });
-    expect(checks.closest("details")).not.toBeNull();
+    const checks = document.querySelector('ul[aria-label="Address checked: each check"]')!;
+    expect(checks.closest("details")!.querySelector("summary")!.textContent).toBe("Each check");
   });
 
   it("puts a draft with a published release in the store from its last step, after asking", async () => {

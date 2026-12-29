@@ -4618,7 +4618,7 @@ async fn the_daily_check_freezes_only_on_a_clear_answer(db: PgPool) {
             ("git-410", unreadable.to_string()),
             (
                 "token-revoked",
-                "SLAPorSLOP's token can't read the repository any more: it was revoked or expired, or the repository moved. Save a new one on the Manage page"
+                "SLAPorSLOP's token can't read the repository any more: it was revoked or expired, or the repository moved. Save a new one under Settings, on the app's pages"
                     .to_string()
             ),
         ],

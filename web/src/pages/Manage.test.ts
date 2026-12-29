@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 
-import { describeWaiting, stillWorks } from "./Manage";
+import { describeWaiting, movedTo, stillWorks } from "./Manage";
 
 describe("releases not published yet", () => {
   it("say where each one is and where it came from", () => {
@@ -13,6 +13,17 @@ describe("releases not published yet", () => {
   it("a browser game's is its play address being checked", () => {
     expect(describeWaiting({ status: "fetching", source: "maker" }, true)).toBe("Checking the address, submitted from your account");
     expect(describeWaiting({ status: "awaiting_review", source: "maker" }, true)).toBe("On hold, submitted from your account");
+  });
+});
+
+describe("links to the old Manage page's parts", () => {
+  it("lead to where each part is now", () => {
+    // Notifications already sent, and the site's older links, name these.
+    expect(movedTo("pong", "#bug-reports")).toBe("/publish/pong/players#bug-reports");
+    expect(movedTo("pong", "#donations")).toBe("/publish/pong#donations");
+    expect(movedTo("pong", "#offers")).toBe("/publish/pong/settings#offers");
+    expect(movedTo("pong", "")).toBeUndefined();
+    expect(movedTo("pong", "#new-app-wait")).toBeUndefined();
   });
 });
 

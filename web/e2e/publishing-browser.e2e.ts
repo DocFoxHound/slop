@@ -8,7 +8,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 
-import { expect, ids, server, signIn, test } from "./fixtures";
+import { expect, ids, openFold, server, signIn, test } from "./fixtures";
 import { call, fakeRepo, readNotices, uniq } from "./publishing-helpers";
 
 test.describe.configure({ mode: "serial" });
@@ -89,6 +89,7 @@ test("a new game that plays in the browser: Runs on is one choice, and its play 
   // Back to a download, the builds come back (none ticked: browser took their place).
   await download.check();
   await expect(runsOn.getByRole("checkbox", { name: /Windows/ })).not.toBeChecked();
+  await openFold(page, "Online and sandbox mode");
   await expect(page.getByRole("checkbox", { name: /Works in sandbox mode/ })).toBeVisible();
   await inBrowser.check();
 
@@ -103,17 +104,16 @@ test("a new game that plays in the browser: Runs on is one choice, and its play 
   await page.getByRole("button", { name: "Create draft" }).click();
   // Made, and the address sent as its first release: Releases shows it being checked.
   await expect(page).toHaveURL(new RegExp(`/publish/${lamp}/releases$`));
-  await expect(page.getByText("Your game runs on your own website. Here a release is its play address")).toBeVisible();
   await expect(page.locator(".maker-head").getByText("PLAYS IN THE BROWSER")).toBeVisible();
   const release = page.locator("ul.release-list > li").filter({ hasText: "1.0.0" });
   await expect(release.getByText("PASSED, NOT PUBLISHED", { exact: true })).toBeVisible({ timeout: 20_000 });
-  await expect(release.getByText("It passed the checks. Play opens this address once you publish it.")).toBeVisible();
   // Nobody opens it for Mia: she publishes it, when she wants, from here.
   const publish = release.getByRole("region", { name: "Publish version 1.0.0" });
   await expect(publish).toContainText(
-    "It passed SLAPorSLOP's checks. Once you publish it, it's the address Play will open. Publishing doesn't put the game in the store: Put it in the store, on its Manage page, does.",
+    "It passed SLAPorSLOP's checks. Once you publish it, it's the address Play will open. Publishing doesn't put the game in the store: you do that next.",
   );
   await expect(publish.getByRole("list", { name: "Before you publish" })).toHaveText(`A new address: Play will open ${playPage(lamp)}.`);
+  await release.getByText("Address and checks").click();
   await expect(release.getByRole("link", { name: playPage(lamp) })).toHaveAttribute("rel", "noopener noreferrer");
   // Each check in words: this test server allows plain http and doesn't look up where a site is,
   // so those aren't claimed; its bad-link list is the seed's one site.
@@ -130,7 +130,7 @@ test("a new game that plays in the browser: Runs on is one choice, and its play 
   expect(saved.commit_sha).toMatch(/^[0-9a-f]{40}$/);
 
   // Nothing about downloads on its Releases tab.
-  for (const gone of ["New release", "Submit a release", "Let Slop Build do it"]) {
+  for (const gone of ["New release", "Send a release", "Let Slop Build do it"]) {
     await expect(page.getByRole("heading", { name: gone })).toHaveCount(0);
   }
   await expect(page.getByText("Or build and sign it yourself")).toHaveCount(0);
@@ -142,15 +142,13 @@ test("a new game that plays in the browser: Runs on is one choice, and its play 
 
   // Its progress: the address and its checks, what SLAPorSLOP can't check, then Mia publishes it.
   const progress = page.getByRole("region", { name: "Publishing progress" });
+  await expect(progress.locator("ol.path > li")).toHaveText([/Store page: Done/, /Play address: Done/, /Checks: Done/, /Publish: In progress/, /In the store: Not yet/]);
+  await progress.getByText("Every check", { exact: true }).click();
   await expect(progress.locator("ol.steps > li > div > b")).toHaveText([
-    "Store page",
-    "Play address",
     "Address checked",
     "What SLAPorSLOP can't check",
     "Source check",
     "Checks",
-    "Publish",
-    "In the store",
   ]);
   await expect(progress).toContainText("SLAPorSLOP checked the address, not what the site serves");
   await expect(progress).not.toContainText("Maker signature");
@@ -169,7 +167,7 @@ test("a new game that plays in the browser: Runs on is one choice, and its play 
   await expect(page.locator("li.status-row").filter({ hasText: lampTitle })).toContainText("v1.0.0Next: publish it");
 });
 
-test("its store page and Manage: where Play goes, and the choice kept once it has releases", async ({ page }) => {
+test("its other tabs: where Play goes, and the choice kept once it has releases", async ({ page }) => {
   await signIn(page, "maker");
   await page.goto(`/publish/${lamp}`);
   const runsOn = page.getByRole("group", { name: "Runs on" });
@@ -196,11 +194,7 @@ test("its store page and Manage: where Play goes, and the choice kept once it ha
   const bar = page.getByRole("region", { name: "Stage" });
   await expect(bar).toContainText("Release it once you've published a play address.");
   await expect(bar.getByRole("link", { name: "Add the play address" })).toHaveAttribute("href", `/publish/${lamp}/releases`);
-  const where = page.getByRole("region", { name: "Where Play goes" });
-  await expect(where).toContainText("Nothing yet: no play address has been published. Add it on Releases.");
-  await expect(page.getByRole("heading", { name: "What players get" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: /Browser demo/ })).toHaveCount(0);
-  await expect(page.getByRole("checkbox", { name: /Pick up new GitHub releases/ })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "At a glance" })).toContainText("Play opensNothing yet");
   const waiting = page.getByRole("heading", { name: "Not published yet" }).locator("..");
   await expect(waiting.getByText(/v1\.0\.0\s+Passed, not published, submitted from your account/)).toBeVisible();
   await expect(waiting.getByRole("link", { name: "Publish it on Releases" })).toHaveAttribute(
@@ -208,6 +202,15 @@ test("its store page and Manage: where Play goes, and the choice kept once it ha
     new RegExp(`^/publish/${lamp}/releases#release-[0-9a-f-]+$`),
   );
   await axe(page);
+
+  await page.goto(`/publish/${lamp}/releases`);
+  const where = page.getByRole("region", { name: "Where Play goes" });
+  await expect(where).toContainText("Nothing yet: no play address has been published.");
+  await expect(page.getByRole("heading", { name: "What players get" })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: /Pick up new GitHub releases/ })).toHaveCount(0);
+  await page.goto(`/publish/${lamp}/settings`);
+  await expect(page.getByRole("heading", { name: "Repository" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Browser demo/ })).toHaveCount(0);
 
   await withdrawWaiting("maker", lamp);
   await readNotices("maker", lamp);
@@ -264,19 +267,20 @@ test("an address that doesn't go through with the new page waits on Releases, fi
 test("Orbit Tap's Releases tab: the address Play opens, and a new one waits for Sam to publish it", async ({ page }) => {
   await signIn(page, "sam");
   try {
-    await page.goto(`/publish/${ids.browserApp}/manage`);
+    await page.goto(`/publish/${ids.browserApp}/releases`);
     const where = page.getByRole("region", { name: "Where Play goes" });
     await expect(where.getByRole("link", { name: ids.browserPlayAddress })).toHaveAttribute("href", ids.browserPlayAddress);
     await expect(where).toContainText("(v1.0.0)");
     await expect(where).toContainText("Always the newest published address.");
     // No release to hold players at.
     await expect(where.getByRole("radio")).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "Stage" })).toContainText("Released: the last stage.");
+    // Released is the last stage: nothing to move on to, so no stage bar.
+    await expect(page.getByRole("region", { name: "Stage" })).toHaveCount(0);
 
-    await page.goto(`/publish/${ids.browserApp}/releases`);
     const approved = page.locator("ul.release-list > li").filter({ hasText: "1.0.0" });
     await expect(approved.getByText("PUBLISHED", { exact: true })).toBeVisible();
     await expect(approved).toContainText("Published: Play opens this address.");
+    await approved.getByText("Address and checks").click();
     await expect(approved.getByRole("link", { name: ids.browserPlayAddress })).toBeVisible();
     await expect(approved).not.toContainText(/SHA-256|NOT SCANNED|SIGNED/);
     const form = page.locator("form").filter({ has: page.getByRole("heading", { name: "A new play address or version" }) });
@@ -299,6 +303,7 @@ test("Orbit Tap's Releases tab: the address Play opens, and a new one waits for 
     await expect(waiting.getByRole("region", { name: `Publish version ${sent}` }).getByRole("list", { name: "Before you publish" })).toHaveText(
       `A new site: Play will open ${next} instead of ${ids.browserPlayAddress}.`,
     );
+    await waiting.getByText("Address and checks").click();
     await expect(waiting.getByRole("link", { name: next })).toBeVisible();
     await expect(waiting.getByRole("list", { name: "SLAPorSLOP's checks of the address" })).toContainText("The page loads: Yes (HTTP 200)");
     await expect(waiting.locator(".release-notes")).toHaveText("Moons now wobble.");

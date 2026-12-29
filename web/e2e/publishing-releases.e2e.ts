@@ -128,11 +128,11 @@ test("a release with its rating, runtimes and notes goes through, after the agre
   const release = page.locator("ul.release-list > li").filter({ hasText: "1.0.0" });
   await expect(release.getByText("PASSED, NOT PUBLISHED", { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(release).toContainText("16+ · Violence");
-  await expect(release.getByText("It passed every check. Players get it once you publish it.")).toBeVisible();
   // Its maker publishes it, from the release itself (a later test does).
   await expect(release.getByRole("button", { name: "Publish version 1.0.0…" })).toBeVisible();
   await expect(release.locator(".release-notes strong")).toHaveText("Tides");
   await expect(release.locator(".release-notes li")).toHaveText(["Crabs", "Shells"]);
+  await release.getByText("Files and checks").click();
   await expect(release).toContainText("starts pong.exe");
   await expect(release).toContainText(/SHA-256 [0-9a-f]{16}…/);
   // This server doesn't scan files; its fake host's source is just an MIT licence (e2e_server).
@@ -225,6 +225,7 @@ test("the history shows what SLAPorSLOP's checks found", async ({ page }) => {
   });
   await page.goto(page_);
   const release = page.locator("ul.release-list > li").filter({ hasText: "16+ · Violence" });
+  await release.getByText("Files and checks").click();
   await expect(release.getByText("SCAN PASSED WITH NOTES")).toBeVisible();
   await expect(release.getByText("A packer was used; a person checked it.")).toBeVisible();
   await expect(release.getByText("POSSIBLE SECRETS IN THE SOURCE (1)")).toBeVisible();
@@ -245,6 +246,7 @@ test("the history shows what SLAPorSLOP's checks found", async ({ page }) => {
   await page.goto(`/publish/${ids.releaseInReviewApp}/releases`);
   const waiting = page.locator("ul.release-list > li").filter({ hasText: "1.1.0" });
   await expect(waiting.getByText("ON HOLD", { exact: true })).toBeVisible();
+  await waiting.getByText("Files and checks").click();
   await expect(waiting.getByText("SCAN: ON HOLD", { exact: true })).toBeVisible();
   await expect(waiting.locator("ul.findings")).toContainText("ClamAV: Win.Test.Seed in pong.exe");
   await expect(page.locator("ul.release-list > li").filter({ hasText: "1.0.0" }).getByText("PUBLISHED", { exact: true })).toBeVisible();
@@ -259,7 +261,7 @@ test("update settings: pick up GitHub releases; nothing is published automatical
   await expect(panel.getByText("Only GitHub repositories can be watched so far.")).toBeVisible();
   // Every release is published by its maker: there's no switch to approve updates automatically.
   await expect(panel.getByRole("checkbox")).toHaveCount(1);
-  await expect(panel).toContainText("Once it passes the checks, you publish it here.");
+  await expect(panel).toContainText("You still publish it.");
   // The switch saves as it's clicked.
   await watch.click();
   await expect(watch).not.toBeChecked();
@@ -404,6 +406,8 @@ test("Slop Build on the Builds tab: off where it isn't set up, a ready-made file
   await expect(section.getByRole("heading", { name: "Let Slop Build do it" })).toBeVisible();
   await expect(section.getByText("Detected a Rust project.")).toBeVisible();
   await expect(section.getByText(".github/workflows/slop-build.yml")).toBeVisible();
+  await section.getByText("See the file:").click();
+  await expect(section.getByText("name: Slop Build")).toBeVisible();
   await expect(section.getByRole("link", { name: "Add to my repository on GitHub" })).toHaveAttribute("href", setup.create_url);
   await expect(section.getByRole("link", { name: "Build now" })).toHaveAttribute("href", setup.build_now_url);
   // Slop Check, folded away beside it.
@@ -443,8 +447,8 @@ test("an app with no platforms is asked for them first", async ({ page }) => {
     await route.fulfill({ response: res, json: { ...(await res.json()), platforms: [] } });
   });
   await page.goto(page_);
-  await expect(page.getByText("First choose what your app runs on (Windows, Linux or both, or In the browser) on its store page.")).toBeVisible();
-  await expect(page.locator("p.notice").getByRole("link", { name: "Edit store page" })).toHaveAttribute("href", `/publish/${slug}`);
+  await expect(page.getByText("First choose what it runs on, on its store page.")).toBeVisible();
+  await expect(page.locator("p.notice").getByRole("link", { name: "store page" })).toHaveAttribute("href", `/publish/${slug}#runs-on`);
   await expect(page.getByRole("heading", { name: "New release" })).toHaveCount(0);
 });
 
@@ -454,7 +458,7 @@ test("a GitHub app picks a release from GitHub instead of typing it", async ({ p
   // the fake GitHub has no releases, so the list and the sending are answered by the test.
   const draft = ids.draftApp;
   await page.goto(`/publish/${draft}/releases`);
-  const picker = page.locator("form").filter({ has: page.getByRole("heading", { name: "Submit a release" }) });
+  const picker = page.locator("form").filter({ has: page.getByRole("heading", { name: "Send a release" }) });
   await expect(picker.getByText("Your repository has no releases yet.")).toBeVisible();
   await expect(picker).toContainText("Windows (a .zip of the app's files), Linux (a .tar.gz of the app's files), Linux .deb (a .deb package)");
 
@@ -572,7 +576,7 @@ test("its maker publishes the release, then staff withdraw it; Check a file says
   const panel = row.getByRole("region", { name: "Publish version 1.0.0" });
   // A draft: players get nothing until its maker puts it in the store.
   await expect(panel).toContainText(
-    "It passed SLAPorSLOP's checks. Once you publish it, SLAPorSLOP signs it and it's the version players will get. Publishing doesn't put the app in the store: Put it in the store, on its Manage page, does.",
+    "It passed SLAPorSLOP's checks. Once you publish it, SLAPorSLOP signs it and it's the version players will get. Publishing doesn't put the app in the store: you do that next.",
   );
   await panel.getByRole("button", { name: "Publish version 1.0.0…" }).click();
   const confirm = panel.getByRole("group", { name: "Publish version 1.0.0" });
@@ -585,14 +589,12 @@ test("its maker publishes the release, then staff withdraw it; Check a file says
     "Version 1.0.0 is published. Players can get it once you put the app in the store.",
   );
   await expect(row.getByText("PUBLISHED", { exact: true })).toBeVisible();
-  await expect(row.getByText("Signed by SLAPorSLOP when you published it. Players can install it, and get it as an update.")).toBeVisible();
+  await expect(row.getByText("Signed by SLAPorSLOP and out for players.")).toBeVisible();
   await expect(row.getByRole("region", { name: "Publish version 1.0.0" })).toHaveCount(0);
   // The progress moves on: 1.0.0 is published (the newer 1.0.1-missing failed), and the draft is
   // the maker's to put in the store.
   const progress = page.getByRole("region", { name: "Publishing progress" });
-  await expect(progress.locator("li.step").filter({ has: page.locator("b", { hasText: /^Publish$/ }) })).toContainText(
-    "Version 1.0.0 is published: players can get it once you put the app in the store.",
-  );
+  await expect(progress.locator("ol.path > li").filter({ hasText: "Publish" })).toHaveText(/Publish: Done/);
   await expect(progress.getByRole("button", { name: "Put it in the store…" })).toBeVisible();
 
   // Anyone can check a copy they got elsewhere: the fake GitHub's build is the one SLAPorSLOP approved.

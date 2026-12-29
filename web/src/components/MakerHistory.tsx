@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// History for makers, on Manage: for each UTC day, how many accounts played the app, how many
+// History for makers, on Players: for each UTC day, how many accounts played the app, how many
 // played it for the first time and how many times it was added to a library, with the day's
 // busiest moment from Slop Pulse (crates/slop-api/src/history.rs; DESIGN §11, METRICS §3).
 // Totals only, never who. A day that wasn't counted is null, not zero: a gap in the line and a
@@ -10,6 +10,7 @@ import { useState } from "react";
 import { api, type AppHistory } from "../api";
 import { useLoad } from "../hooks";
 import { LineChart } from "./Charts";
+import { Explain } from "./Fold";
 import { ErrorState, Loading } from "./ui";
 
 type Range = 30 | 90 | 365;
@@ -39,13 +40,8 @@ export function HistoryPanel({ slug }: { slug: string }) {
   // their place.
   const h = useLoad(() => api.history(slug, days), [slug, days]);
   return (
-    <section className="panel panel-pad" aria-labelledby="history-title" aria-busy={h.loading}>
+    <section id="history" className="panel panel-pad" aria-labelledby="history-title" aria-busy={h.loading}>
       <h2 id="history-title">History</h2>
-      <p className="muted small">
-        Each day's totals for this app: how many accounts played it, how many played it for the first time, and how many times it was
-        added to a library. Totals only, never who. Days are UTC days. Your own plays and adds aren't counted, and neither are plays by
-        people who switched off "Share my playtime".
-      </p>
       <div className="seg" role="group" aria-label="Days shown">
         {RANGES.map(([n, label]) => (
           <button key={n} type="button" className={days === n ? "on" : ""} aria-pressed={days === n} onClick={() => setDays(n)}>
@@ -86,7 +82,6 @@ function Numbers({ history }: { history: AppHistory }) {
         <div className="history-numbers">
           <p>
             In the days shown: {plural(fp, "first play")} and {plural(la, "library add")}.
-            <span className="muted small"> Players per day aren't added up: an account that plays on three days counts on each.</span>
           </p>
           <LineChart
             title="Players and first plays per day"
@@ -119,28 +114,34 @@ function Numbers({ history }: { history: AppHistory }) {
           )}
         </div>
       )}
-      <p className="muted small">
+      <Explain summary="How this is counted">
+      <p>
+        Each day's totals, never who. Days are UTC days. Your own plays and adds aren't counted, and neither are plays by people who
+        switched off "Share my playtime". Players per day aren't added up: an account that plays on three days counts on each.
+      </p>
+      <p>
         SLAPorSLOP doesn't count installs. First plays are the closest number: each account's first time starting the app from SLAPorSLOP.
       </p>
-      <p className="muted small">
+      <p>
         Library adds are the times it was added to a library: an account that removes it and adds it again on a later day counts again.
       </p>
       {players_from > first && (
-        <p className="muted small">
+        <p>
           Players per day are counted from {players_from}, and that first day is a part day.
           {!empty && " A dash in the numbers means not counted, which isn't zero."}
         </p>
       )}
       {/* Only while a back-filled day is shown. */}
       {players_from > first && players_from > history_from && (
-        <p className="muted small">
+        <p>
           First plays and library adds before {players_from} were worked out from what was still on SLAPorSLOP that day: accounts closed
           before then, and library entries removed before then, aren't in them.
         </p>
       )}
       {history_from > first && (
-        <p className="muted small">Nothing is counted before {history_from}: the day the app was made, or the day it became public.</p>
+        <p>Nothing is counted before {history_from}: the day the app was made, or the day it became public.</p>
       )}
+      </Explain>
     </>
   );
 }

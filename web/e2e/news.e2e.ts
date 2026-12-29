@@ -84,9 +84,9 @@ test("a maker posts news and an Interested player is told", async ({ page, brows
   await call("player", "PUT", `/v1/me/interested/${app.slug}`);
 
   await signIn(page, "maker2");
-  await page.goto(`/publish/${app.slug}/manage`);
+  await page.goto(`/publish/${app.slug}/players`);
   const panel = newsSection(page);
-  await expect(panel.getByText("One new post per app per day.", { exact: false })).toBeVisible();
+  await expect(panel.getByText("One new post a day.", { exact: false })).toBeVisible();
   await panel.getByRole("button", { name: "Write news" }).click();
   const headline = panel.getByRole("textbox", { name: "Headline", exact: true });
   await expect(headline).toBeFocused();
@@ -224,7 +224,7 @@ test("editing tells nobody again; removing asks first and takes the notice away"
   await post(app.slug, "Fixes for the crash", "The crash on start is fixed.");
 
   await signIn(page, "maker2");
-  await page.goto(`/publish/${app.slug}/manage`);
+  await page.goto(`/publish/${app.slug}/players`);
   const panel = newsSection(page);
   await panel.getByRole("button", { name: "Edit: Fixes for the crash" }).click();
   const headline = panel.getByRole("textbox", { name: "Headline", exact: true });
@@ -307,7 +307,7 @@ test("anyone can report a post; staff hide it, the maker sees why and appeals", 
 
   // Bo's panel keeps it, marked, with the rule and the way to appeal, and no buttons.
   const bo = await person(browser, "maker2");
-  await bo.goto(`/publish/${app.slug}/manage`);
+  await bo.goto(`/publish/${app.slug}/players`);
   const row = newsSection(bo).getByRole("listitem").filter({ hasText: headline });
   await expect(row.getByText("HIDDEN", { exact: true })).toBeVisible();
   await expect(row.getByText(/^Removed by a moderation decision: Spam\. You can appeal it from/)).toBeVisible();
@@ -340,7 +340,7 @@ test("anyone can report a post; staff hide it, the maker sees why and appeals", 
   await expect(appeal).toHaveCount(0);
 
   // Appealed once and kept: the panel no longer offers an appeal.
-  await bo.goto(`/publish/${app.slug}/manage`);
+  await bo.goto(`/publish/${app.slug}/players`);
   const kept = newsSection(bo).getByRole("listitem").filter({ hasText: headline });
   await expect(kept.getByText(/^Removed by a moderation decision: Spam\. See the decision on your account\.$/)).toBeVisible();
 });

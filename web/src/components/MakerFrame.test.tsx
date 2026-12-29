@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The maker pages' tabs (MakerFrame.tsx): Manage | Edit store page | Releases | Builds | To fix,
+// The maker pages' tabs (MakerFrame.tsx): Overview | Store page | Builds | Releases | To fix |
+// Players | Settings,
 // To fix's count (red when something must be fixed, amber when it only should be, none when
 // clean, with a name that says it), and Builds marked while it's the next step.
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -104,17 +105,19 @@ describe("the tabs", () => {
     );
   const nav = () => screen.getByRole("navigation", { name: "Harbour: maker pages" });
 
-  it("are Manage, Edit store page, Releases, Builds and To fix, each with its address", async () => {
+  it("are one for each job, each with its address", async () => {
     vi.spyOn(api, "fixes").mockResolvedValue(fixes());
     show();
     await waitFor(() => expect(api.fixes).toHaveBeenCalledTimes(1));
     const links = within(nav()).getAllByRole("link");
     expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
-      ["Manage", "/publish/harbour/manage"],
-      ["Edit store page", "/publish/harbour"],
-      ["Releases", "/publish/harbour/releases"],
+      ["Overview", "/publish/harbour/manage"],
+      ["Store page", "/publish/harbour"],
       ["Builds", "/publish/harbour/builds"],
+      ["Releases", "/publish/harbour/releases"],
       ["To fix", "/publish/harbour/fixes"],
+      ["Players", "/publish/harbour/players"],
+      ["Settings", "/publish/harbour/settings"],
     ]);
     expect(within(nav()).getByRole("link", { name: "Releases" }).getAttribute("aria-current")).toBe("page");
     // Clean: no count, and the plain name.
@@ -166,6 +169,13 @@ describe("the tabs", () => {
     show(makerApp({ plays_in_browser: true, platforms: ["browser"] }));
     await waitFor(() => expect(api.fixes).toHaveBeenCalled());
     expect(within(nav()).queryByRole("link", { name: /^Builds/ })).toBeNull();
-    expect(within(nav()).getAllByRole("link").map((l) => l.textContent)).toEqual(["Manage", "Edit store page", "Releases", "To fix"]);
+    expect(within(nav()).getAllByRole("link").map((l) => l.textContent)).toEqual([
+      "Overview",
+      "Store page",
+      "Releases",
+      "To fix",
+      "Players",
+      "Settings",
+    ]);
   });
 });

@@ -446,7 +446,7 @@ async fn load_settings(state: &AppState, app_id: Uuid, repo_url: &str) -> ApiRes
     } else {
         match newest_source.as_deref() {
             None => Some(
-                "Submit your first release below; later ones are picked up using it as the pattern."
+                "Send your first release yourself; later ones are picked up using it as the pattern."
                     .into(),
             ),
             Some("slop_build") => Some("Slop Build sends your releases, so there's nothing to watch.".into()),

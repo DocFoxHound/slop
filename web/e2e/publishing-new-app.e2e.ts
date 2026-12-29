@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Publishing, part 1: the dashboard, a new store page (errors, ownership, licence, private), editing
 // it, its pictures, and a freeze when SLAPorSLOP can't read its repository.
-import { expect, server, signIn, test } from "./fixtures";
+import { expect, openFold, server, signIn, test } from "./fixtures";
 import { answer, apiError, call, fakeRepo, readNotices, uniq } from "./publishing-helpers";
 
 test.describe.configure({ mode: "serial" });
@@ -50,8 +50,8 @@ test("the dashboard says where each app is, and checks again while one is moving
   await expect(row("Pocket Golf")).toContainText("See what holds version 1.1.0");
   await expect(row("Pocket Golf")).toContainText("v1.1.0");
   await expect(row("Pocket Golf").getByRole("link", { name: "Manage" })).toHaveAttribute("href", "/publish/pocket-golf/manage");
-  await expect(row("Pocket Golf").getByRole("link", { name: "Edit page" })).toHaveAttribute("href", "/publish/pocket-golf");
-  await expect(row("Pocket Golf").getByRole("link", { name: "Releases & progress" })).toHaveAttribute(
+  await expect(row("Pocket Golf").getByRole("link", { name: "Store page" })).toHaveAttribute("href", "/publish/pocket-golf");
+  await expect(row("Pocket Golf").getByRole("link", { name: "Releases" })).toHaveAttribute(
     "href",
     "/publish/pocket-golf/releases",
   );
@@ -102,6 +102,7 @@ test("the new app form: the address follows the name, errors show where they bel
   await expect(platforms.getByText("Pick .deb, .rpm or both.")).toBeHidden();
 
   // Servers that aren't server names.
+  await openFold(page, "Online and sandbox mode");
   const online = page.getByRole("group", { name: "Online" });
   await online.getByRole("button", { name: "Connects to the maker's servers or database" }).click();
   await online.getByRole("textbox", { name: /Your servers/ }).fill("not a host!!");
@@ -307,7 +308,9 @@ test("Mia creates a store page", async ({ page }) => {
   await page.getByLabel("Age rating").selectOption("7");
   // Horror is a content label here (it's also a Games tag).
   await page.getByRole("group", { name: "Content labels" }).getByRole("button", { name: "Horror", exact: true }).click();
+  await openFold(page, "Online and sandbox mode");
   await page.getByRole("checkbox", { name: /Works in sandbox mode/ }).check();
+  await openFold(page, "Bug reports and accessibility");
   await page.getByRole("checkbox", { name: /Take bug reports/ }).uncheck();
   await page.getByRole("checkbox", { name: /Windows/ }).check();
   await page.getByRole("button", { name: "Puzzle", exact: true }).click();
@@ -334,14 +337,14 @@ test("Mia creates a store page", async ({ page }) => {
   expect([...app.tags].sort()).toEqual(["puzzle", "relaxing"]);
   // The dashboard lists it, waiting for a release.
   await page.goto("/publish");
-  await expect(page.locator("li.status-row").filter({ hasText: title })).toContainText("Next: submit a release");
+  await expect(page.locator("li.status-row").filter({ hasText: title })).toContainText("Next: send a release");
 });
 
 test("editing the store page: the address is fixed, others can't open it, errors show", async ({ browser }) => {
   const mia = await browser.newPage();
   await signIn(mia, "maker");
   await mia.goto(`/publish/${slug}`);
-  await expect(mia.getByRole("navigation", { name: /maker pages/ }).getByRole("link", { name: "Edit store page" })).toHaveAttribute(
+  await expect(mia.getByRole("navigation", { name: /maker pages/ }).getByRole("link", { name: "Store page" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -350,8 +353,10 @@ test("editing the store page: the address is fixed, others can't open it, errors
   // Nobody has it yet, so the repository can still change here.
   await expect(mia.getByRole("textbox", { name: /Source repository/ })).toBeEditable();
   // A game's page says where its mods go.
+  await openFold(mia, "Mods");
   await expect(mia.getByRole("group", { name: "Mods" })).toBeVisible();
 
+  await openFold(mia, "Online and sandbox mode");
   const online = mia.getByRole("group", { name: "Online" });
   await online.getByRole("button", { name: "Players can host their own servers" }).click();
   await online.getByRole("textbox", { name: /Your servers/ }).fill("not a host!!");
@@ -368,12 +373,12 @@ test("editing the store page: the address is fixed, others can't open it, errors
   await mia.getByRole("link", { name: "Cancel" }).click();
   await expect(mia).toHaveURL(new RegExp(`/app/${slug}$`));
 
-  // Players have Lantern Keep, so its repository moves only through Manage.
+  // Players have Lantern Keep, so its repository moves only through Settings.
   await mia.goto(`/publish/${server.ids.listedApp}`);
   await expect(mia.getByRole("textbox", { name: /Source repository/ })).not.toBeEditable();
-  await expect(mia.getByRole("link", { name: "Request a move from Manage" })).toHaveAttribute(
+  await expect(mia.getByRole("link", { name: "Request a move in Settings" })).toHaveAttribute(
     "href",
-    `/publish/${server.ids.listedApp}/manage`,
+    `/publish/${server.ids.listedApp}/settings#repository`,
   );
 
   // Someone else's draft looks like a missing page.
@@ -384,7 +389,7 @@ test("editing the store page: the address is fixed, others can't open it, errors
   // A mod's own page has no mods folder.
   await bo.goto(`/publish/${server.ids.mod}`);
   await expect(bo.getByRole("heading", { name: "Basics" })).toBeVisible();
-  await expect(bo.getByRole("group", { name: "Mods" })).toHaveCount(0);
+  await expect(bo.getByRole("region", { name: "Mods" })).toHaveCount(0);
 });
 
 test("pictures come from the repository: checked, ordered, turned down", async ({ page }) => {

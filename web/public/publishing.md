@@ -21,8 +21,7 @@ It's written so that a person or an AI agent can follow it from start to finish.
 [What SLAPorSLOP asks of your project](#what-slaporslop-asks-of-your-project) says what's required and what's
 optional.
 
-> Every release is checked by SLAPorSLOP; then you publish it yourself. Things marked *(coming)*
-> below are planned but not built yet.
+> Every release is checked by SLAPorSLOP; then you publish it yourself.
 
 ## Why publish on SLAPorSLOP
 
@@ -41,11 +40,12 @@ optional.
   opens it.
 - **Player counts.** Add a few lines of code ([Slop Pulse](#slop-pulse-player-counts)) and your
   store page shows how many people are playing now and the peak this month.
-- **History.** Your Manage page shows, for each day, how many accounts played your app, how many
+- **History.** Your app's Players tab shows, for each day, how many accounts played your app, how many
   played it for the first time and how many times it was added to a library. Totals only, never
   who. Plays by people who switched off "Share my playtime" aren't counted, and Private apps and
   dedicated servers have no history.
-- *(coming)* **Slaps / Slop ratings** from people who actually launched your app.
+- **Slaps / Slop ratings** from people who actually played your app: does it slap, or is it slop?
+  See [How ratings work](/ratings).
 
 ## What SLAPorSLOP asks of your project
 
@@ -117,8 +117,7 @@ from) and 4, and an https address instead of 2, 5 and 6: see [Browser games](#br
 | **Beta** | Playable builds, still changing. Players can rate it (marked "Rated in Beta") and donate. | 12 months, then it must be released |
 | **Released** | Finished (and still updated) | none |
 
-**Moving on** is up to you: the stage bar at the top of your app's Manage, Edit store page and
-Releases tabs has **Move to Beta** and **Release it** (straight from Coming soon to Released is fine). It
+**Moving on** is up to you: the stage bar at the top of your app's pages has **Move to Beta** and **Release it** (straight from Coming soon to Released is fine). It
 needs a published release (for a browser game, a published play address), since that's what
 players get; it happens at once, and everyone who marked the app Interested is told. They also
 get your news posts under their bell, unless they switch that off for your app. Stages only move
@@ -217,7 +216,7 @@ Rules:
 - Pictures are PNG, JPEG, WebP or GIF, up to 8 MB each, and at most 8192 pixels on a side. The
   icon can't be a GIF, and is up to 4 MB.
 - **No icon yet?** Your app still works and can go in the store: SLAPorSLOP shows a square crop from the
-  middle of your thumbnail instead, or your app's first letter. **Edit store page** says "No icon
+  middle of your thumbnail instead, or your app's first letter. The **Store page** tab says "No icon
   yet" until you add one, and can make a square crop of one of your pictures for you to download
   and commit. To add an icon to an existing `media.json`, add the line `"icon": "icon.png",` and
   put the picture at `.slop/icon.png`.
@@ -225,13 +224,13 @@ Rules:
   maker's app is pointed out to the reviewer.
 - Each image or video can appear once.
 - The repository must be public on GitHub so players can see the pictures.
-- SLAPorSLOP reads `.slop/media.json` when you press **Check my repository now** (under **Edit store
-  page**), and again at every release's commit. It links to the files **at that commit**, so
+- SLAPorSLOP reads `.slop/media.json` when you press **Check my repository now** (on the **Store page**
+  tab), and again at every release's commit. It links to the files **at that commit**, so
   later pushes don't change what players see until SLAPorSLOP reads them again.
 - **Every new set of pictures is reviewed** before it shows, and before your app first goes in the
   store. The previous set stays up meanwhile. No sexually explicit content, here or anywhere on
   SLAPorSLOP.
-- You choose the **order** players see the gallery in on **Edit store page**. That isn't reviewed,
+- You choose the **order** players see the gallery in on the **Store page** tab. That isn't reviewed,
   and pictures added later go at the end. The order in `media.json` is only the starting order.
 - Players can press the big picture on your store page to see it full size, and step through the
   whole gallery there.
@@ -278,7 +277,7 @@ instead: see [Browser games](#browser-games).)
 
 1. On GitHub, open **Releases → Draft a new release**. Give it a tag such as `v1.0.0`, attach
    the files your store page asks for (see the table above), and publish it. Don't mark it as a pre-release if you want SLAPorSLOP to pick up later ones by itself.
-2. On SLAPorSLOP's Releases page, under **Submit a release**, choose that release. SLAPorSLOP reads the
+2. On your app's Releases tab, under **Send a release**, choose that release. SLAPorSLOP reads the
    version from the tag (`v1.0.0` → `1.0.0`) and finds the commit the tag points at.
 3. Tick one file for each platform. SLAPorSLOP matches them by type (`.zip` → Windows, `.tar.gz` →
    Linux, `.deb`, `.rpm`) and tells you if one is missing. For the `.zip` and `.tar.gz`, enter
@@ -286,11 +285,11 @@ instead: see [Browser games](#browser-games).)
 4. Choose **Send version …**.
 
 **Later versions arrive by themselves.** With **Pick up new GitHub releases** on (the default, in
-the **Updates** box), SLAPorSLOP checks your repository every 10 minutes if you've released something
+the **Automatic pickup** box), SLAPorSLOP checks your repository every 10 minutes if you've released something
 in the last week, and less often (up to every two hours) for quieter apps. For pickup within a
-minute, install **SLAPorSLOP's GitHub App** on the repository (the link is in the **Updates** box): GitHub
+minute, install **SLAPorSLOP's GitHub App** on the repository (the link is in the same box): GitHub
 then tells SLAPorSLOP the moment you publish a release. The App reads your releases and code and
-never changes them. If your **Manage** page has **Results on GitHub** and you switch it on, the
+never changes them. If your app's **Settings** tab has **Results on GitHub** and you switch it on, the
 App also puts SLAPorSLOP's result on each release's commit as a commit status: nothing else, and
 nothing until you switch it on. When you publish a new release (not a draft or pre-release),
 SLAPorSLOP submits it using your previous release as the pattern: the same platforms and
@@ -495,9 +494,10 @@ Builds made by Slop Build are labelled **Built by Slop Build from source**.
 
 ### 4. What happens next
 
-Your app's **Releases** page shows a **Publishing progress** checklist, and refreshes itself while
-anything is under way, so there's no need to reload it (a browser game's checklist has other
-steps: see [Browser games](#browser-games)):
+Your app's **Overview** and **Releases** tabs show the way into the store in five stops: Store page,
+Release, Checks, Publish, In the store, with the one you're at and what to do next. They refresh
+themselves while anything is under way. **Every check** on Releases opens the checks one by one (a
+browser game's are different: see [Browser games](#browser-games)):
 
 1. **Store page:** saved.
 2. **Release:** received.
@@ -548,7 +548,7 @@ steps: see [Browser games](#browser-games)):
    SLAPorSLOP sign it, and it becomes the version players get. Publishing doesn't put a draft in the
    store, and doesn't move a Coming soon page to Beta: nobody can download a Coming soon page's
    builds, so players get it once you move the page to Beta (**Move to Beta**, at the top of its
-   Manage, Edit store page and Releases pages). The Publish panel shows, as information, anything the
+   pages). The Publish panel shows, as information, anything the
    source check found that your last published release didn't have, and, for a browser game, when
    the play address is a new site. Publish waits while your app's new store pictures are being
    reviewed, and until the source check has a result.
@@ -563,7 +563,7 @@ steps: see [Browser games](#browser-games)):
    put a build in front of players. Publishing a release also withdraws older releases that were
    never published, and ends a hold at an older release (see [Managing your app](#5-managing-your-app)).
 9. **In the store:** the first time, put the app in the store yourself with **Put it in the
-   store** on its Manage page (or its publishing progress). Later releases go out when you
+   store** on its Overview (or its Releases tab). Later releases go out when you
    publish them.
 
 **During the closed beta:** SLAPorSLOP may ask for an invite code before you go public:
@@ -582,11 +582,11 @@ to go sooner** there and say why: SLAPorSLOP staff can allow one more, or lift t
 account. An AI agent's tools answer `new_app_wait`, and only you can ask.
 
 **Game jams:** now and then SLAPorSLOP sets a theme, a deadline and prizes, on [Game jams](/jams).
-Enter something new, one app per maker, on the jam's page or your app's Manage page: a draft is fine,
+Enter something new, one app per maker, on the jam's page or your app's Overview: a draft is fine,
 and it shows among the entries once it's in the store. Players' ordinary votes rank the entries. Some
 jams let entries in the store without the two weeks between new apps; the jam's page says so.
 
-**A rating badge for your GitHub page or website:** your app's Manage page has the code, a picture that
+**A rating badge for your GitHub page or website:** your app's Settings tab has the code, a picture that
 shows your rating as it is now and opens your store page. For a README:
 
 ```markdown
@@ -623,11 +623,21 @@ withdrawn by itself.
 withdraw a release that turns out to be harmful; it then stops launching for everyone.
 
 **Where things stand:** **Publish** lists each of your apps with the step it's waiting on or
-stuck at. **Releases & progress** has the full checklist and every release's history.
+stuck at. **Manage** opens it.
 
 ### 5. Managing your app
 
-Each app has a **Manage** page (Publish → **Manage**):
+Publish → **Manage** opens your app's own pages, one tab for each job:
+
+| Tab | What's there |
+|---|---|
+| **Overview** | Where it is on the way into the store, what to do next, and how it's doing |
+| **Store page** | What players see: text, tags, age rating, pictures, donations |
+| **Builds** | Slop Build, Slop Check and signing (not for a browser game) |
+| **Releases** | Send a release, publish it, and choose which one players get |
+| **To fix** | What the checks found, ready to copy for your AI |
+| **Players** | Bug reports, news, ratings and each day's numbers |
+| **Settings** | The repository, Results on GitHub, Sign in with SLAPorSLOP, the rating badge, a browser demo |
 
 - **Put it in the store.** A draft app goes in the store when you press **Put it in the store**
   (a Coming soon page needs no release; Beta and Released need a published one, and new pictures
@@ -639,19 +649,18 @@ Each app has a **Manage** page (Publish → **Manage**):
   your accounts and repository.
 - **What players get.** By default players get the newest published release. You can instead hold
   them at any published release, to roll back a bad update, and switch back later; it happens at
-  once. Publishing a newer release ends the hold. A browser game has no hold: Manage shows
+  once. Publishing a newer release ends the hold. A browser game has no hold: Releases shows
   **Where Play goes**, and Play always opens the newest published address.
 - **Repository.** Before anyone has your app you can change it freely. Once players have it, a
   move to another repository is checked by SLAPorSLOP staff; the first release from the new
   repository goes through the same checks, and you publish it. Players who installed from the old
   repository reinstall before their SLAPorSLOP app takes updates from the new one.
-- **Updates.** The same **Pick up new GitHub releases** setting as on Releases & progress.
 - **News.** Post short news on your app's page (a headline and up to 2,000 characters). People
   who marked the app Interested are told under their bell, unless they switched news off for it.
   One new post per app per day; you can edit or remove a post. News must follow the Content Policy
   like the rest of your page: never offer anything for votes or reviews.
-- **Requests.** Every change you asked for, with its decision and any reason. You can cancel
-  one that's still waiting.
+- **Changes you made** (under Settings). Every change you asked for, with its decision and any
+  reason. You can cancel one that's still waiting.
 - **Results on GitHub.** If your app is public, its repository is on GitHub and SLAPorSLOP's
   GitHub App is installed on it, you can have SLAPorSLOP put each release's result on its commit
   on GitHub, as a status named SLAPorSLOP: being checked, on hold, passed, passed and published,
@@ -734,7 +743,7 @@ checked or on hold at once.
 
 ### What happens to a play address
 
-The **Publishing progress** checklist has these steps for a browser game:
+A browser game goes through these steps:
 
 1. **Store page:** saved.
 2. **Play address:** received.
@@ -757,7 +766,7 @@ The **Publishing progress** checklist has these steps for a browser game:
 6. **Publish:** you press **Publish** on the release. The Publish panel says when the address is a
    new site, not the one Play opens now. It should be the game in your repository and on your
    store page, with a fitting age rating (see [What isn't allowed](#browser-games)).
-7. **In the store:** the first time, press **Put it in the store** on the Manage page, as for
+7. **In the store:** the first time, press **Put it in the store** on the Overview tab, as for
    every app. A Beta or released browser game needs a published address first, and so do **Move
    to Beta** and **Release it**; a Coming soon page can be listed without one.
 
@@ -801,8 +810,8 @@ Players can donate to you. Donations are optional, and they never unlock anythin
 content, no perks, nothing in the app changes for someone who donated (and your app can't tell
 who did).
 
-- **Where to turn them on:** for each app, the **Get paid** section of its **Edit store page** tab, beside
-  the pictures (Publish → your app → Edit page; the same settings are under Manage → Donations), or right
+- **Where to turn them on:** for each app, the **Get paid** section of its **Store page** tab, under
+  the pictures, or right
   on your app's store page, where the Donate button's panel shows you what's missing. The first
   time, that starts **Stripe's own sign-up**: you create (or connect) your Stripe account on
   Stripe's site, and donations go straight to it. Until you've set it up, Account → Money points there too, and
@@ -853,7 +862,7 @@ Players add mods to your game in the SLAPorSLOP app, from your game's page in th
 your game asks for them. Mods **may contain code** your game loads: scripts, Godot `.pck` packs,
 .NET assemblies, Unreal `.pak` files. Every mod on SLAPorSLOP is published, scanned and checked like
 an app, so this is the one place your game may load code that didn't come in its own release.
-Your game gets mods one of two ways; pick one under **Mods** on Edit store page.
+Your game gets mods one of two ways; pick one under **Mods** on the Store page tab.
 
 **1. Your game's own mods folder (use what your engine or mod loader expects).** Name the
 folder your game already reads mods from, in its files (`mods`, `Content/Paks/~mods`) or in its
@@ -954,7 +963,7 @@ Anyone can publish a mod for any app on SLAPorSLOP: on the app's page, under **C
 **Publish a mod**. A mod lives in your own repository, and each release is **one `.zip` of the
 mod's files for every platform**, with no program to start (platform `any` when submitting by
 hand). SLAPorSLOP checks it like an app; you publish each release, and put the mod in the store
-(the Community area of the app's page) from its Manage page. Players add it to the installed game in the SLAPorSLOP app, which hands it to the game when it
+(the Community area of the app's page) from its Overview. Players add it to the installed game in the SLAPorSLOP app, which hands it to the game when it
 starts (see [Loading mods in your game](#loading-mods-in-your-game)). Say in your mod's
 description which version of the game it's for.
 
@@ -1034,12 +1043,12 @@ A **dedicated server** is a program people run on their own computer, or on a ho
 others can play a game together. SLAPorSLOP only hands out the program: players host servers
 themselves, and SLAPorSLOP doesn't run them, list the ones running or match players to them.
 
-Add it to your game: on the game's **Edit store page**, under **Dedicated server (optional)**,
+Add it to your game: on the game's **Store page** tab, under **Dedicated server (optional)**,
 choose **Add a dedicated server** and give its repository (an AI agent uses
 `add_dedicated_server`). It lives in **its own repository**, never the game's: split a repository
 that holds both first. It's an app of its own: a download for Windows and/or Linux, with its own
 releases, built and checked like any other app (Slop Build works as usual) and published by you.
-Put it in the store from its Manage page once a release is published (a private game's servers
+Put it in the store from its Overview once a release is published (a private game's servers
 go public with the game). A game can have several (a world server and a
 lobby server, say), each from its own repository.
 
@@ -1615,7 +1624,7 @@ inline std::string request_mods(const std::vector<std::pair<std::string, std::st
 For a new game's first 14 days on SLAPorSLOP, players can try it in their browser from its store page,
 with nothing to install. Export a web build (Godot: the Web export; any engine whose build runs in
 a browser), zip it with `index.html` at the top, attach it to a release on your repository, and
-paste its address under **Browser demo** on your Manage page. SLAPorSLOP scans it and hosts it from a
+paste its address under **Browser demo** on the Settings tab. SLAPorSLOP scans it and hosts it from a
 separate address until the 14 days are up, then deletes it.
 
 - Up to 100 MB zipped (250 MB unpacked).
@@ -2245,7 +2254,7 @@ age, or whether they donated. Players change their names: key your accounts on t
 control. A game without a server can't check who's playing, and a secret inside the game's files
 isn't secret: anyone could read it.
 
-**Turning it on.** On your app's Manage page, **Sign in with SLAPorSLOP** → **Turn on**. You get
+**Turning it on.** On your app's Settings tab, **Sign in with SLAPorSLOP** → **Turn on**. You get
 your game's **client ID** and **client secret**; the secret is shown once, so put it in your
 server's settings straight away (**Make a new secret** replaces it; the old one stops working at
 once). For the browser's way in, add your **return addresses** there too: `https://` addresses,
@@ -2358,7 +2367,7 @@ and `exp`, and the `nonce` if you sent one. `sub` is the player's ID in your gam
 
 Using a code twice ends the access token its first use gave. The access token reads the player's
 current name and picture for an hour (`userinfo`); after that, a new launch or sign-in gives a new
-one. Turning sign-in off on the Manage page stops the client ID and secret at once; players' IDs
+one. Turning sign-in off there stops the client ID and secret at once; players' IDs
 stay the same if you turn it on again.
 
 **Testing it.** Turn it on, say yes as a player, and launch your game from the SLAPorSLOP app: your
@@ -2456,20 +2465,20 @@ address with `submit_play_address` (or, in a [handoff link](#hand-the-person-one
    and fix every `must` item before the first release: it's SLAPorSLOP's source check with nothing
    submitted, so the release doesn't come back for it.
 8. Option A: **(token)** submit the GitHub release (`submit_github_release`, or on the website
-   under **Releases & progress → Submit a release**).
+   under **Releases → Send a release**).
    Option B: push to the main branch (or a `v*` tag) and check the run in the Actions tab.
 9. **(token)** Follow the first release (`list_releases`, `get_fixes`; on the website **Publish**
-   or **Releases & progress**) until it has passed its checks (status `ready`), and fix what
+   or the **Releases** tab) until it has passed its checks (status `ready`), and fix what
    SLAPorSLOP's checks find: a release with anything in its `must_fix` can't be published until
    that's fixed (or SLAPorSLOP staff allow it, after the owner asks them with
    `write_to_staff_about_release`). If it's on hold, `release_hold` says why in plain words and what can be
    done (`rescan_release`, or `write_to_staff_about_release` with what the owner agrees to say).
    Then tell the owner to press **Publish** on the Releases page and, the first time, **Put it in
-   the store** on its Manage page: an agent can't do either. Later releases go the same way.
+   the store** on its Overview: an agent can't do either. Later releases go the same way.
 10. Optional but recommended, ideally before step 8: add `.slop/media.json` with a square icon
    (512×512 PNG, `"icon": "icon.png"`), a 920×430 thumbnail and some screenshots (see
    [Pictures and videos](#pictures-and-videos)), push it, and run `check_pictures` (or have the
-   owner press **Check my repository now** under **Edit store page**). An agent can capture
+   owner press **Check my repository now** on the **Store page** tab). An agent can capture
    screenshots from the running app if the owner wants, and can make the icon from the app's own
    art: its logo, a character, or a square crop of a screenshot. Never invent an icon that shows
    something the app doesn't have, or that suggests another game or brand; if there's nothing

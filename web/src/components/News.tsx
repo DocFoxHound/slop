@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Maker news (crates/slop-api/src/news.rs; DESIGN §8): short posts by an app's maker. They show
 // in the app page's News section (the newest three, older ones on request), in Library →
-// Activity, and in the maker's News panel on Manage. People who marked the app Interested are
+// Activity, and in the maker's News panel on Players. People who marked the app Interested are
 // told under the bell only (never by email or on a device), unless they switch it off for that
 // app with the checkbox here. The headline is plain text; the text is Markdown through the chat
 // renderer only (markdown.ts renderChat: no pictures, headings or raw HTML).
@@ -216,7 +216,7 @@ async function newest(slug: string, pages: number): Promise<NewsPage> {
 }
 
 /**
- * The maker's News panel on Manage: write a post, edit or remove one, and reach the older ones. A
+ * The maker's News panel on Players: write a post, edit or remove one, and reach the older ones. A
  * post staff hid stays here with the rule, and the way to appeal while one can be made; it can't
  * be changed. Nothing shows for an app whose page isn't in the store and has no posts.
  */
@@ -315,13 +315,12 @@ export function NewsPanel({ slug }: { slug: string }) {
   };
 
   return (
-    <section ref={panel} className="panel panel-pad news-panel" aria-labelledby="news-panel-title">
+    <section ref={panel} id="news" className="panel panel-pad news-panel" aria-labelledby="news-panel-title">
       <h2 id="news-panel-title" tabIndex={-1}>
         News
       </h2>
       <p className="muted small">
-        Short news on your app's page. People who marked it Interested are told under their bell, unless they switched news off for it.
-        One new post per app per day.
+        Shows on your store page, and tells people who marked it Interested, under their bell. One new post a day.
       </p>
       <p className="sr-only" role="status">
         {said}

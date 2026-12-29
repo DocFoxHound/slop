@@ -182,8 +182,8 @@ describe("NewsPanel", () => {
     vi.spyOn(api.news, "list").mockResolvedValue(page([], false, allowed));
     show();
     expect(await screen.findByRole("button", { name: "Write news" })).toBeTruthy();
-    expect(within(panel()).getByText(/One new post per app per day\./)).toBeTruthy();
-    expect(within(panel()).getByText(/are told under their bell, unless they switched news off for it\./)).toBeTruthy();
+    expect(within(panel()).getByText(/One new post a day\./)).toBeTruthy();
+    expect(within(panel()).getByText(/tells people who marked it Interested, under their bell\./)).toBeTruthy();
     cleanup();
 
     vi.spyOn(api.news, "list").mockResolvedValue(page([post(1)], false, { allowed: false, why_not: "wait", next_post_at: "2026-11-12T16:08:00Z" }));

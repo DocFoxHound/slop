@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Publishing, part 3: the Manage page. Which release players get (straight away: the maker
+// Publishing, part 3: managing an app, across its tabs. Which release players get (straight away: the maker
 // published it), moving the repository (checked by SLAPorSLOP staff), withdrawing a release not
 // published yet, requests and cancelling them, and putting a draft in the store the first time;
 // and, read-only on the seeded Lantern Keep, ratings, its history, how each release landed and bug
@@ -7,7 +7,7 @@
 import AxeBuilder from "@axe-core/playwright";
 
 import type { AppHistory } from "../src/api";
-import { expect, ids, signIn, test } from "./fixtures";
+import { expect, ids, openFold, signIn, test } from "./fixtures";
 import { answer, call, createApp, fakeRepo, publish, readNotices, submitRelease, uniq } from "./publishing-helpers";
 
 test.describe.configure({ mode: "serial" });
@@ -17,6 +17,9 @@ const slug = uniq("pub-kite");
 const title = `Kite Runner ${slug.slice(-4)}`;
 const repo = fakeRepo("mia", slug);
 const manage = `/publish/${slug}/manage`;
+const releases = `/publish/${slug}/releases`;
+const settings = `/publish/${slug}/settings`;
+const players = `/publish/${slug}/players`;
 
 test.beforeAll(async () => {
   await createApp("maker", slug, title, repo, { bug_reports: false });
@@ -45,11 +48,18 @@ test("what players get: hold them at a release, then follow the newest again", a
   await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
   // The maker's pages for the app are tabs.
   const tabs = page.getByRole("navigation", { name: `${title}: maker pages` });
-  await expect(tabs.getByRole("link", { name: "Manage" })).toHaveAttribute("aria-current", "page");
-  await expect(tabs.getByRole("link", { name: "Edit store page" })).toHaveAttribute("href", `/publish/${slug}`);
+  await expect(tabs.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+  await expect(tabs.getByRole("link", { name: "Store page" })).toHaveAttribute("href", `/publish/${slug}`);
   await expect(tabs.getByRole("link", { name: "Releases" })).toHaveAttribute("href", `/publish/${slug}/releases`);
   await expect(tabs.getByRole("link", { name: /^Builds/ })).toHaveAttribute("href", `/publish/${slug}/builds`);
   await expect(tabs.getByRole("link", { name: /^To fix/ })).toHaveAttribute("href", `/publish/${slug}/fixes`);
+  await expect(tabs.getByRole("link", { name: "Players" })).toHaveAttribute("href", players);
+  await expect(tabs.getByRole("link", { name: "Settings" })).toHaveAttribute("href", settings);
+  // The Overview says which release players get, and leads to choosing.
+  const tile = page.getByRole("list", { name: "At a glance" }).getByRole("link", { name: /^Players get/ });
+  await expect(tile).toContainText("v1.1.0");
+  await tile.click();
+  await expect(page).toHaveURL(new RegExp(`${releases}#what-players-get$`));
   const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "What players get" }) });
   await expect(section).toContainText("Players get v1.1.0 NEWEST PUBLISHED");
   const choice = section.getByRole("radiogroup", { name: "Release players get" });
@@ -65,20 +75,23 @@ test("what players get: hold them at a release, then follow the newest again", a
   await expect(section.getByText(/^Done\./)).toBeVisible();
   await expect(section).toContainText("Players get v1.0.0 HELD AT THIS RELEASE");
   await expect(section.getByText("v1.1.0 is published but isn't going out, because you're holding players at v1.0.0.")).toBeVisible();
-  const request = page.locator("ul.release-list > li").filter({ hasText: "Hold players at v1.0.0" });
-  await expect(request).toContainText("DONE AUTOMATICALLY");
-  await expect(request).toContainText("Your note: 1.1.0 crashes on start");
 
   // Back to the newest.
   await choice.getByRole("radio", { name: /Always the newest published release/ }).check();
   await section.getByRole("button", { name: "Switch" }).click();
   await expect(section).toContainText("Players get v1.1.0 NEWEST PUBLISHED");
-  await expect(page.locator("ul.release-list > li").filter({ hasText: "Follow the newest published release" })).toContainText("DONE");
+  // Both are kept, with why.
+  await page.goto(settings);
+  const made = await openFold(page, "Changes you made");
+  await expect(made.getByRole("listitem").filter({ hasText: "Follow the newest published release" })).toContainText("DONE");
+  const held = made.getByRole("listitem").filter({ hasText: "Hold players at v1.0.0" });
+  await expect(held).toContainText("DONE AUTOMATICALLY");
+  await expect(held).toContainText("Your note: 1.1.0 crashes on start");
 });
 
-test("the update settings are on Manage too, with nothing to approve automatically", async ({ page }) => {
+test("the pickup setting is on Releases, with nothing to approve automatically", async ({ page }) => {
   await signIn(page, "maker");
-  await page.goto(manage);
+  await page.goto(releases);
   const panel = page.locator("section.updates-panel");
   await expect(panel.getByRole("checkbox", { name: /Pick up new GitHub releases/ })).toBeVisible();
   await expect(panel.getByRole("checkbox", { name: /Approve updates automatically/ })).toHaveCount(0);
@@ -86,12 +99,12 @@ test("the update settings are on Manage too, with nothing to approve automatical
 
 test("moving the repository: players have it, so SLAPorSLOP staff check the move first", async ({ page }) => {
   await signIn(page, "maker");
-  await page.goto(manage);
-  const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "Repository", exact: true }) });
+  await page.goto(settings);
+  const section = await openFold(page, "Repository");
   await expect(section.getByRole("link", { name: repo })).toHaveAttribute("href", repo);
   await expect(
     section.getByText(
-      /Players already have this app, so a move is checked by SLAPorSLOP staff\. The first release from the new repository goes through the same checks, and you publish it\./,
+      /Players already have this app, so SLAPorSLOP staff check a move first\./,
     ),
   ).toBeVisible();
   const request = section.getByRole("button", { name: "Request the move" });
@@ -126,7 +139,7 @@ test("a release not published yet can be published from Releases, or withdrawn",
   await signIn(page, "maker");
   await page.goto(manage);
   const waiting = page.locator("section").filter({ has: page.getByRole("heading", { name: "Not published yet" }) });
-  await expect(waiting).toContainText("Nothing here reaches players until you publish it.");
+  await expect(waiting).toContainText("Players don't have these.");
   const row = waiting.getByRole("listitem").filter({ hasText: "v1.2.0" });
   await expect(row).toContainText("Passed, not published, submitted from your account");
   await expect(row.getByRole("link", { name: "Publish it on Releases" })).toHaveAttribute(
@@ -154,19 +167,19 @@ test("pictures only come from GitHub repositories so far", async ({ page }) => {
   await expect(media.getByText("Pictures from the repository only work for GitHub repositories so far.")).toBeVisible();
   await expect(media.getByRole("button", { name: "Check my repository now" })).toBeDisabled();
   // Players have it: the repository moves only through Manage.
-  await expect(page.getByRole("link", { name: "Request a move from Manage" })).toHaveAttribute("href", manage);
+  await expect(page.getByRole("link", { name: "Request a move in Settings" })).toHaveAttribute("href", `${settings}#repository`);
 });
 
 test("ratings, release feedback and bug reports on a new app: empty, and reports turned off", async ({ page }) => {
   await signIn(page, "maker");
-  await page.goto(manage);
+  await page.goto(players);
   const ratings = page.locator("section").filter({ has: page.getByRole("heading", { name: "Ratings" }) });
   await expect(ratings.getByText("No votes yet.")).toBeVisible();
   const landed = page.getByRole("region", { name: "How each release landed" });
   await expect(landed.getByRole("listitem").filter({ hasText: "1.1.0" })).toContainText("No votes on it yet");
   const bugs = page.getByRole("region", { name: "Bug reports" });
-  await expect(bugs.getByText("You've turned bug reports off on the store page.")).toBeVisible();
-  await expect(bugs.getByText("None.")).toBeVisible();
+  await expect(bugs.getByText(/turned bug reports off on the store page/)).toBeVisible();
+  await expect(bugs.getByText(/^None/)).toBeVisible();
   // With nothing to show, how releases landed isn't shown at all.
   await answer(page, `/v1/apps/${slug}/release-feedback`, []);
   await page.reload();
@@ -190,17 +203,18 @@ test("community builds of a game that counts players are told about Slop Pulse",
   // Lantern Keep doesn't count players: no Pulse section for its build.
   await page.unroute(`**/v1/apps/${build}/manage`);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "What players get" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Shortcuts" })).toBeVisible();
   await expect(pulse).toHaveCount(0);
 });
 
 test("Lantern Keep's maker reads its ratings, how its release landed, and its bug reports", async ({ page }) => {
   await signIn(page, "maker");
-  await page.goto(`/publish/${ids.listedApp}/manage`);
+  await page.goto(`/publish/${ids.listedApp}/players`);
   const ratings = page.locator("section").filter({ has: page.getByRole("heading", { name: "Ratings" }) });
   const byVersion = ratings.getByRole("table", { name: "Version" });
   await expect(byVersion.getByRole("row", { name: /v1\.0\.0/ })).toContainText(/\d+%/);
   await expect(ratings.getByRole("table", { name: "Platform" }).getByRole("row", { name: /Windows/ })).toBeVisible();
+  await ratings.getByText("What counts").click();
   await expect(ratings.getByRole("link", { name: "How ratings work" })).toHaveAttribute("href", "/ratings");
 
   const landed = page.getByRole("region", { name: "How each release landed" });
@@ -229,7 +243,7 @@ test("Lantern Keep's maker reads its ratings, how its release landed, and its bu
   await expect(bugs.getByRole("listitem").filter({ hasText: "Fog covers the menu" })).toHaveCount(0);
 
   await bugs.getByLabel("Show").selectOption("wont_fix");
-  await expect(bugs.getByText("None.")).toBeVisible();
+  await expect(bugs.getByText(/^None/)).toBeVisible();
   await bugs.getByLabel("Show").selectOption("all");
   await expect(bugs.getByRole("listitem").filter({ hasText: /Fog covers|Crash on level 3|Text too small/ })).toHaveCount(3);
 });
@@ -242,10 +256,11 @@ test("Lantern Keep's maker reads its history: players, first plays and library a
   expect(h.days.some((d) => (d.players ?? 0) >= 1 && (d.first_plays ?? 0) >= 1)).toBe(true);
 
   await signIn(page, "maker");
-  await page.goto(`/publish/${ids.listedApp}/manage`);
+  await page.goto(`/publish/${ids.listedApp}/players`);
   const history = page.getByRole("region", { name: "History", exact: true });
   await expect(history).toBeVisible();
-  await expect(history.getByText("Totals only, never who.")).toBeVisible();
+  await history.getByText("How this is counted").click();
+  await expect(history.getByText(/^Each day's totals, never who\./)).toBeVisible();
   await expect(history.getByText("Players and first plays per day", { exact: true })).toBeVisible();
   await expect(history.getByText("Library adds per day", { exact: true })).toBeVisible();
   // The app was made when the test server started: the days before that weren't counted, and it says so.
@@ -287,8 +302,8 @@ test("a Coming soon page goes in the store by its maker; the stage bar waits for
   const bar = page.getByRole("region", { name: "Stage" });
   // The first listing is Mia's: a Coming soon page needs no release. Asked first.
   await expect(page.locator(".maker-head")).toContainText("DRAFT: NOT IN THE STORE YET");
-  const list = page.getByRole("region", { name: "Not in the store yet" });
-  await expect(list).toContainText("Only you can see this draft. Put it in the store when you're ready for players to find it: a Coming soon page needs no release.");
+  const list = page.getByRole("region", { name: "Publishing progress" });
+  await expect(list).toContainText("Ready: put it in the store when you want players to find it.");
   await list.getByRole("button", { name: "Put it in the store…" }).click();
   const sure = list.getByRole("group", { name: "Put it in the store" });
   await expect(sure).toContainText("Anyone can find its page and get what you've published. Taking it out again is for SLAPorSLOP staff.");
@@ -299,14 +314,14 @@ test("a Coming soon page goes in the store by its maker; the stage bar waits for
   await expect(sure.getByRole("button", { name: "Yes, put it in the store" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator(".maker-head")).toContainText("IN THE STORE");
-  await expect(page.getByRole("region", { name: "Not in the store yet" })).toHaveCount(0);
+  await expect(list.getByRole("button", { name: "Put it in the store…" })).toHaveCount(0);
   expect((await call<{ status?: string }>("maker", "GET", `/v1/apps/${soon}`)).status ?? "listed").toBe("listed");
 
   await expect(bar.getByRole("listitem").filter({ hasText: "Coming soon" })).toHaveAttribute("aria-current", "step");
   await expect(bar).toContainText("Must reach Beta by");
   // Nothing to play yet: the way on is a release.
   await expect(bar).toContainText("Move to Beta or Release it once you've published a release.");
-  await expect(bar.getByRole("link", { name: "Submit a release" })).toHaveAttribute("href", `/publish/${soon}/releases`);
+  await expect(bar.getByRole("link", { name: "Send a release" })).toHaveAttribute("href", `/publish/${soon}/releases`);
   await expect(bar.getByRole("button")).toHaveCount(0);
 
   await publish("maker", soon, await submitRelease("maker", soon, soonRepo, "0.1.0"));
@@ -329,7 +344,7 @@ test("a Coming soon page goes in the store by its maker; the stage bar waits for
   await page.getByRole("navigation", { name: /maker pages/ }).getByRole("link", { name: "Releases" }).click();
   await bar.getByRole("button", { name: "Release it…" }).click();
   await bar.getByRole("group", { name: "Release it" }).getByRole("button", { name: "Release it" }).click();
-  await expect(bar).toContainText("Released: the last stage.");
-  await expect(bar.getByRole("button")).toHaveCount(0);
+  // The last stage: nothing to move on to, so no bar.
+  await expect(bar).toHaveCount(0);
   await expect(page.locator(".maker-head")).toContainText("RELEASED");
 });

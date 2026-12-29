@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Dedicated servers linked to their games (docs/DEDICATED-SERVERS.md; components/DedicatedServers.tsx):
-// a game's maker adds one on its Edit store page, from its own repository; it's shown on the game's
+// a game's maker adds one on its Store page tab, from its own repository; it's shown on the game's
 // store page (its own address opens the game's), with the file to download and its SHA-256 for a
 // host without the SLAPorSLOP app; getting the game gets the client only, with an unticked box for
 // the server; the library lists the server under its game; uninstalling the game asks about it.
@@ -123,14 +123,14 @@ test("on the desktop app, Install can bring the server, and uninstalling the gam
   expect(uninstalls).toEqual([GAME]);
 });
 
-test("the maker adds a dedicated server on the game's Edit store page, from its own repository", async ({ page }) => {
+test("the maker adds a dedicated server on the game's Store page tab, from its own repository", async ({ page }) => {
   await signIn(page, "designer");
   await page.goto(`/publish/${GAME}`);
   const panel = page.locator("section.servers-panel");
   await expect(panel.getByRole("heading", { name: "Dedicated server (optional)" })).toBeVisible();
-  await expect(panel.getByText(/A program players run on their own computer or a host so others can play your game/)).toBeVisible();
+  await expect(panel.getByText(/A program players run themselves so others can play, from its own repository/)).toBeVisible();
   await expect(panel.getByText("Siege Castle Dedicated server")).toBeVisible();
-  await expect(panel.getByRole("link", { name: "Releases & progress" })).toHaveAttribute("href", `/publish/${SERVER}/releases`);
+  await expect(panel.getByRole("link", { name: "Manage releases" })).toHaveAttribute("href", `/publish/${SERVER}/releases`);
 
   await panel.getByRole("button", { name: "Add another dedicated server" }).click();
   const form = panel.getByRole("form", { name: "Add a dedicated server" });
@@ -143,13 +143,13 @@ test("the maker adds a dedicated server on the game's Edit store page, from its 
   await expect(form.getByText("a dedicated server lives in its own repository, not the game's")).toBeVisible();
 });
 
-test("a dedicated server's Manage page has no History: nothing is counted for one", async ({ page }) => {
+test("a dedicated server's Players tab has no History: nothing is counted for one", async ({ page }) => {
   await signIn(page, "designer");
-  await page.goto(`/publish/${SERVER}/manage`);
+  await page.goto(`/publish/${SERVER}/players`);
   await expect(page.getByRole("heading", { name: "Bug reports", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "History", exact: true })).toHaveCount(0);
   // Its game has one.
-  await page.goto(`/publish/${GAME}/manage`);
+  await page.goto(`/publish/${GAME}/players`);
   await expect(page.getByRole("region", { name: "History", exact: true })).toBeVisible();
 });
 

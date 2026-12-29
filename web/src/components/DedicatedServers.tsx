@@ -75,7 +75,7 @@ function ServerRow({ server, isMine, inLibrary }: { server: DedicatedServer; isM
       {isMine && (
         <p className="small">
           {server.status ? "Not in the store yet. " : ""}
-          <Link to={`/publish/${encodeURIComponent(server.slug)}/releases`}>Releases &amp; progress</Link>
+          <Link to={`/publish/${encodeURIComponent(server.slug)}/releases`}>Manage releases</Link>
         </p>
       )}
       {!isMine && !server.status && (

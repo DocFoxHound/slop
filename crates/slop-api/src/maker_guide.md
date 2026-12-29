@@ -81,7 +81,7 @@ answers `host` and `checks_run_on`):
   from `.slop/media.json` are read on GitHub only so far. A private repository needs a read-only
   token your maker gives SLAPorSLOP.
 
-A **dedicated server** is a program players run on their own computer or a host so others can play your game. Add it to the game with `add_dedicated_server` (or **Add a dedicated server** on the game's Edit store page): it needs its own repository, never the game's (split a repository that holds both first), and Windows and/or Linux like any download. It's an app of its own with its own releases (submit them as for any app; Slop Build works as usual), checked the same way and published by your maker, who puts it in the store once one is published. It has no store page of its own: it shows on the game's, players get the game without it unless they tick it, and it goes out of the store whenever the game does. A game can have several (a world server and a lobby server). Its versions are its own: SLAPorSLOP doesn't check which work with which game versions. Not for servers only you run: for those, add `own_servers` to the game's `online`. A server-like program with no game on SLAPorSLOP (a tool) is published as an ordinary app. Guide section "Dedicated servers".
+A **dedicated server** is a program players run on their own computer or a host so others can play your game. Add it to the game with `add_dedicated_server` (or **Add a dedicated server** on the game's Store page tab): it needs its own repository, never the game's (split a repository that holds both first), and Windows and/or Linux like any download. It's an app of its own with its own releases (submit them as for any app; Slop Build works as usual), checked the same way and published by your maker, who puts it in the store once one is published. It has no store page of its own: it shows on the game's, players get the game without it unless they tick it, and it goes out of the store whenever the game does. A game can have several (a world server and a lobby server). Its versions are its own: SLAPorSLOP doesn't check which work with which game versions. Not for servers only you run: for those, add `own_servers` to the game's `online`. A server-like program with no game on SLAPorSLOP (a tool) is published as an ordinary app. Guide section "Dedicated servers".
 
 ## A game that plays in the browser
 
@@ -128,9 +128,9 @@ can't wait, your maker (not you) can ask SLAPorSLOP staff to go sooner, on Your 
 app into several, or start a second account, to get round it.
 
 SLAPorSLOP runs game jams now and then: `GET /v1/jams` lists them (no account needed), with the theme
-once one starts. Your maker enters a new app on the jam's page or the app's Manage page; you can't.
+once one starts. Your maker enters a new app on the jam's page or the app's Overview; you can't.
 A badge with the app's live rating is at `/badge/{slug}.svg`: offer to put it in the README, linking to
-`/app/{slug}?from=badge` (the code is on Manage).
+`/app/{slug}?from=badge` (the code is under Settings).
 
 ## Every release
 
@@ -166,17 +166,17 @@ with a reason.
 
 If `app_overview` has `commit_status`, SLAPorSLOP can also put each release's result on its commit
 on GitHub (a status named SLAPorSLOP), where anyone who can see the commit sees it. It's off until
-your maker switches it on (the Manage page's **Results on GitHub**, or `set_commit_status` when they
+your maker switches it on (**Results on GitHub** under Settings, or `set_commit_status` when they
 ask you). `list_releases` stays the place to read the result and the reason: the status never
 says why. Changing the app's repository address switches it off.
 
 **In the store:** a new app stays a draft until your maker puts it in the store, with the button
-on its Manage page (a Coming soon page any time; Beta and Released once a release is published,
+on its Overview (a Coming soon page any time; Beta and Released once a release is published,
 and its pictures are reviewed). You can't do it for them: tell them when it's ready.
 
 Stages go Coming soon → Beta → Released, and the maker moves the app on when they decide to, once
-a release (a browser game: its play address) has been published: on the website (the stage bar at the top of the app's Manage, Edit
-store page and Releases pages) or with `move_to_stage` when they ask you. Only forward; Coming soon has a
+a release (a browser game: its play address) has been published: on the website (the stage bar at the top of the app's
+pages) or with `move_to_stage` when they ask you. Only forward; Coming soon has a
 year to reach Beta and Beta a year to be released, or the page leaves the store until it does.
 
 **If a release turns out broken** and your maker wants players off it while you fix it:
@@ -228,7 +228,7 @@ When your maker's app receives an offer, `list_offers` shows it: review the pull
 ## Don't
 
 - Don't spend money, change payout details, accept agreements or change account settings: this token can't, and you shouldn't try.
-- Don't try to set up donations: the person does that themselves (Stripe's own sign-up, 18 or older) in the **Get paid** section at the top of the app's Edit store page (Publish → the app → Edit page; also under Manage → Donations). Point them there when donations come up.
+- Don't try to set up donations: the person does that themselves (Stripe's own sign-up, 18 or older) in the **Get paid** section of the app's Store page tab. Point them there when donations come up.
 - Don't submit the same failing release again unchanged. Read `get_fixes` first.
 - Don't make many tiny releases: each one is downloaded and scanned, and your maker has to publish each one.
 

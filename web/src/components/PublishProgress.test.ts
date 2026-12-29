@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { isValidElement, type ReactNode } from "react";
 import type { AppDetail, Release } from "../api";
-import { about, ago, currentStep, fileLabel, holdActions, progressSteps, refreshEvery } from "./PublishProgress";
+import { about, ago, currentStep, fileLabel, holdActions, pathStops, progressSteps, refreshEvery, statusHeadline } from "./PublishProgress";
 
 /** The text in a step's detail, which may hold links. */
 function textOf(node: ReactNode): string {
@@ -72,6 +72,44 @@ const release = (over: Partial<Release> = {}): Release => ({
 const testServer = { scanning: false, maker_signatures_required: false };
 const states = (steps: ReturnType<typeof progressSteps>) =>
   Object.fromEntries(steps.map((s) => [s.title, s.state]));
+
+describe("the way into the store", () => {
+  const stops = (a: AppDetail, releases: Release[]) =>
+    Object.fromEntries(pathStops(progressSteps(a, releases, testServer), Boolean(a.plays_in_browser)).map((s) => [s.title, s.state]));
+  const headline = (a: AppDetail, releases: Release[]) => statusHeadline(currentStep(progressSteps(a, releases, testServer)));
+
+  it("is always the same five stops, the checks as one", () => {
+    expect(stops(app(), [])).toEqual({
+      "Store page": "done",
+      Release: "waiting",
+      Checks: "waiting",
+      Publish: "waiting",
+      "In the store": "waiting",
+    });
+    expect(headline(app(), [])).toBe("Next: send a release");
+    // On hold: the checks are where it's stuck, though most of them went fine.
+    expect(stops(app(), [release()])).toMatchObject({ Release: "done", Checks: "problem", Publish: "waiting" });
+    expect(headline(app(), [release()])).toBe("Stuck at: Checks");
+    // Skipped checks (this server doesn't scan) don't hold the stop up.
+    expect(stops(app(), [release({ status: "ready" })])).toMatchObject({ Checks: "done", Publish: "active", "In the store": "waiting" });
+    expect(headline(app(), [release({ status: "ready" })])).toBe("Next: publish it");
+    const blocked = release({ status: "ready", must_fix: [{ kind: "secret", problem: "A key." }] });
+    expect(headline(app(), [blocked])).toBe("Next: fix what the checks found");
+  });
+
+  it("goes past the release for a Coming soon page, and names a browser game's play address", () => {
+    const soon = app({ stage: "coming_soon" });
+    expect(stops(soon, [])).toEqual({
+      "Store page": "done",
+      Release: "skipped",
+      Checks: "skipped",
+      Publish: "skipped",
+      "In the store": "active",
+    });
+    expect(headline(soon, [])).toBe("Next: put it in the store");
+    expect(Object.keys(stops(app({ plays_in_browser: true }), []))).toContain("Play address");
+  });
+});
 
 describe("progressSteps", () => {
   it("asks for a release when there's none", () => {

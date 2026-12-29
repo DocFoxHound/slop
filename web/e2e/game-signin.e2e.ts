@@ -8,7 +8,7 @@ import type { Page } from "@playwright/test";
 
 import { MAKER, MAKER_NAME, newApp, ok } from "./admin-helpers";
 import { asDesktop } from "./desktop-helpers";
-import { expect, server, signIn, test } from "./fixtures";
+import { expect, openFold, server, signIn, test } from "./fixtures";
 
 const TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 
@@ -49,14 +49,14 @@ function authorizeUrl(clientId: string, redirect: string, extra: Record<string, 
   return { url: `/v1/game-signin/authorize?${q}`, verifier };
 }
 
-test("a game signs its player in: turned on in Manage, asked once at Play, taken back on the account page", async ({ page }) => {
+test("a game signs its player in: turned on in Settings, asked once at Play, taken back on the account page", async ({ page }) => {
   const slug = `signin-${Date.now().toString(36)}`;
   await newApp({ slug, title: "Signin Quest" });
   await signIn(page, MAKER);
 
   // The maker turns it on: the secret is shown once, with the client ID and issuer.
-  await page.goto(`/publish/${slug}/manage`);
-  const panel = page.getByRole("region", { name: "Sign in with SLAPorSLOP" });
+  await page.goto(`/publish/${slug}/settings`);
+  const panel = await openFold(page, "Sign in with SLAPorSLOP");
   await panel.getByRole("button", { name: "Turn on" }).click();
   await expect(panel.getByText(/it isn't shown again/)).toBeVisible();
   const codes = panel.locator("code");

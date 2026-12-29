@@ -100,7 +100,7 @@
 // Payments are Stripe, faked (e2e_server/fake_stripe.rs): checkout links lead to its "Fake
 // Stripe Checkout" page, whose Pay button completes the payment, sends SLAPorSLOP the webhooks and
 // returns to the site (donations open it in a new tab). Stripe sign-up links finish at once.
-import { test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { STATE } from "./setup";
 
@@ -208,3 +208,13 @@ export const test = base.extend<{ closeOwnWindows: void }>({
   ],
 });
 export { expect } from "@playwright/test";
+
+/** A folded section of a maker's page (components/Fold.tsx) by its heading, opened. */
+export async function openFold(page: Page, name: string): Promise<Locator> {
+  const fold = page.getByRole("region", { name, exact: true });
+  const details = fold.locator("details").first();
+  await expect(details).toBeAttached();
+  if (!(await details.evaluate((d) => (d as HTMLDetailsElement).open))) await details.locator("summary").first().click();
+  await expect(details).toHaveAttribute("open", "");
+  return fold;
+}

@@ -8,6 +8,7 @@
 import { Link, useParams } from "react-router";
 
 import { api, ApiError, type AppFixes, type Fix } from "../api";
+import { Explain } from "../components/Fold";
 import { MakerFrame } from "../components/MakerFrame";
 import { ErrorState, Loading } from "../components/ui";
 import { playsInBrowser } from "../format";
@@ -70,36 +71,24 @@ export function Fixes() {
 
   return (
     <MakerFrame app={app.data} tab="fixes" fixes={fixes.data} onStageMoved={app.reload}>
-      <div className="maker-cols">
         <div className="maker-main">
           <FixesPanel slug={slug} fixes={fixes.data} browser={browser} />
           <Suggestions list={fixes.data.recommendations ?? []} />
+          <Explain summary="How it works">
+            <p>
+              <b>Must fix</b> items break SLAPorSLOP's rules, so they stop you publishing. <b>Should fix</b> items are allowed, but
+              players see them or they cause trouble. Suggestions never hold anything up.
+            </p>
+            <p>
+              Fix them in your repository and push, then send a new {browser ? "play address" : "release"} with a new version
+              {browser ? "" : " (Slop Build sends one on every push)"}: the checks run again on it.
+            </p>
+            <p>
+              Your AI agent can read this list itself: <Link to="/account/agents">connect it to SLAPorSLOP</Link> and ask it to run{" "}
+              <code>get_fixes</code>.
+            </p>
+          </Explain>
         </div>
-        <div className="maker-side">
-          <section className="panel panel-pad help" aria-labelledby="fixes-how">
-            <h2 id="fixes-how">How it works</h2>
-            <p className="small">
-              SLAPorSLOP's checks run on each {browser ? "play address" : "release"} you send. <b>Must fix</b> items break
-              SLAPorSLOP's rules; <b>should fix</b> items are allowed, but players see them or they cause trouble.
-              Suggestions never hold anything up.
-            </p>
-            <p className="small">
-              Fix them in your repository and push, then send a new {browser ? "play address" : "release"} with a new
-              version{browser ? "" : " (Slop Build sends one on every push)"}: the checks run again on it.
-            </p>
-            <p className="small">
-              Automated checks aren't perfect and some findings can be false positives. If a <b>must fix</b> item is a
-              false alarm, tell SLAPorSLOP staff on the{" "}
-              <Link to={`/publish/${slug}/releases`}>Releases page</Link> so a person can review it and allow publishing
-              anyway.
-            </p>
-            <p className="small muted">
-              Copy them to your AI coding agent, or <Link to="/account/agents">connect it to SLAPorSLOP</Link> and ask it to
-              run <code>get_fixes</code>.
-            </p>
-          </section>
-        </div>
-      </div>
     </MakerFrame>
   );
 }
@@ -111,11 +100,18 @@ function FixesPanel({ slug, fixes, browser }: { slug: string; fixes: AppFixes; b
   const all = list.map(fixPrompt).join("\n\n") + `\n\n${fixes.next}`;
   return (
     <section className="panel panel-pad" id="fixes" aria-labelledby="fixes-title">
-      <h2 id="fixes-title">{release ? `To fix in ${release.version}` : "To fix"}</h2>
+      <div className="title-row spread">
+        <h2 id="fixes-title">{release ? `To fix in ${release.version}` : "To fix"}</h2>
+        {list.length > 0 && (
+          <button className="btn small slime" type="button" onClick={() => copy(all)}>
+            Copy all for your AI
+          </button>
+        )}
+      </div>
       {!release ? (
         <p className="muted">
           Nothing yet: SLAPorSLOP's checks run on each {browser ? "play address" : "release"} you send, and what they
-          find to fix shows here. <Link to={`/publish/${slug}/releases`}>{browser ? "Add the play address" : "Submit a release"}</Link>
+          find to fix shows here. <Link to={`/publish/${slug}/releases`}>{browser ? "Add the play address" : "Send a release"}</Link>
         </p>
       ) : list.length === 0 ? (
         release.status === "fetching" ? (
@@ -128,12 +124,8 @@ function FixesPanel({ slug, fixes, browser }: { slug: string; fixes: AppFixes; b
       ) : (
         <>
           <p className="notice small" role="note">
-            <b>Automated checks can have false positives.</b> Review each item before changing your code. If a{" "}
-            <b>MUST FIX</b> finding is a false alarm, ask SLAPorSLOP staff on the{" "}
-            <Link to={`/publish/${slug}/releases`}>Releases page</Link> to review it and allow publishing anyway.
-          </p>
-          <p className="muted small">
-            Copy these to your AI coding agent, or connect it to SLAPorSLOP (Account → AI agents) and ask it to run get_fixes.
+            Automated checks can have false positives. Think a <b>must fix</b> is wrong? Ask SLAPorSLOP staff on the{" "}
+            <Link to={`/publish/${slug}/releases`}>Releases page</Link> to allow publishing anyway.
           </p>
           <ul className="fix-list">
             {list.map((f, i) => (
@@ -150,9 +142,6 @@ function FixesPanel({ slug, fixes, browser }: { slug: string; fixes: AppFixes; b
             ))}
           </ul>
           <p className="muted small">{fixes.next}</p>
-          <button className="btn small" type="button" onClick={() => copy(all)}>
-            Copy all for your AI
-          </button>
         </>
       )}
     </section>

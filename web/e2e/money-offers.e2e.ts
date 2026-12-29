@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Fixes offered from a community build to its original (web/src/components/Offers.tsx, on both
-// makers' Manage pages): offering a pull request, withdrawing it, and the original's maker
+// makers' Settings tabs): offering a pull request, withdrawing it, and the original's maker
 // accepting or declining with a reply. On the money tests' own pair of apps (money-helpers.ts).
 import { expect, ids, signIn, test } from "./fixtures";
 import { offerApps } from "./money-helpers";
@@ -9,9 +9,9 @@ test("a community build offers fixes; the original's maker accepts or declines t
   const { original, build, repo } = await offerApps();
   const bo = await browser.newPage();
   await signIn(bo, "maker2");
-  await bo.goto(`/publish/${build}/manage`);
+  await bo.goto(`/publish/${build}/settings#offers`);
   const mine = bo.locator("section#offers");
-  await expect(mine.getByRole("heading", { name: `Fixes for the original (${original})` })).toBeVisible();
+  await expect(mine.getByRole("heading", { name: "Fixes for the original" })).toBeVisible();
   const url = mine.getByRole("textbox", { name: "Pull request on the original's repository" });
   const what = mine.getByRole("textbox", { name: "What it fixes or adds" });
   const offerIt = mine.getByRole("button", { name: "Offer it" });
@@ -44,7 +44,7 @@ test("a community build offers fixes; the original's maker accepts or declines t
   // The original's maker sees them, with the pull requests, and answers.
   const mia = await browser.newPage();
   await signIn(mia, "maker");
-  await mia.goto(`/publish/${original}/manage`);
+  await mia.goto(`/publish/${original}/settings#offers`);
   const theirs = mia.locator("section#offers");
   await expect(theirs.getByRole("heading", { name: "Fixes offered to you" })).toBeVisible();
   const withdrawn = theirs.getByRole("listitem").filter({ hasText: "Night-vision colours" });
@@ -69,7 +69,7 @@ test("a community build offers fixes; the original's maker accepts or declines t
   await expect(mine.getByRole("listitem").filter({ hasText: "Fireflies glow brighter." }).getByText("DECLINED")).toBeVisible();
 
   // An original nobody offered anything to has no such section.
-  await mia.goto(`/publish/${ids.draftApp}/manage`);
+  await mia.goto(`/publish/${ids.draftApp}/settings`);
   await expect(mia.getByRole("heading", { name: "Starship Draft" }).first()).toBeVisible();
   await expect(mia.locator("section#offers")).toHaveCount(0);
 });

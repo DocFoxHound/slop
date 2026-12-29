@@ -2,7 +2,7 @@
 // A new app's store page from an AI assistant's handoff link (/publish/new#fill=…, handoff.ts):
 // filled in, checked by the person, created by them; kept through signing in; a broken link says
 // so. Mia creates one draft of her own here; Bo and Fin only look.
-import { expect, server, signIn, test } from "./fixtures";
+import { expect, openFold, server, signIn, test } from "./fixtures";
 import { call, uniq } from "./publishing-helpers";
 
 /** The link an assistant builds: the fields as URL-encoded JSON in the fragment. */
@@ -62,6 +62,14 @@ test("an assistant's link fills in a new app; the maker checks it and creates th
   await expect(page.getByRole("combobox", { name: "Licence" })).toHaveValue("MIT");
   await expect(page.getByLabel("Age rating")).toHaveValue("12");
   await expect(page.getByRole("group", { name: "Content labels" }).getByRole("button", { name: "Violence" })).toHaveAttribute("aria-pressed", "true");
+  // Folded, each says what's in it; the maker opens them to check.
+  for (const [name, state] of [
+    ["Online and sandbox mode", "Connects to the maker's servers or database · works in sandbox mode"],
+    ["Bug reports and accessibility", "Bug reports off · 1 accessibility feature"],
+  ]) {
+    await expect(page.getByRole("region", { name, exact: true }).locator("summary").first()).toContainText(state);
+    await openFold(page, name);
+  }
   const online = page.getByRole("group", { name: "Online" });
   await expect(online.getByRole("button", { name: "Connects to the maker's servers or database" })).toHaveAttribute("aria-pressed", "true");
   await expect(online.getByRole("textbox", { name: /Your servers/ })).toHaveValue("play.example.com");

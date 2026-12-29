@@ -68,10 +68,8 @@ describe("Publish", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish version 1.4…" }));
     const confirm = screen.getByRole("group", { name: "Publish version 1.4" });
     expect(confirm.textContent).toContain(
-      "Players get it straight away, and the hold at 1.2 ends. To roll back later, hold players at an earlier version on Manage, or publish a newer one.",
+      "Players get it straight away, and the hold at 1.2 ends. To roll back later, hold players at an earlier version under What players get, or publish a newer one.",
     );
-    // Holding players at an earlier version is doable from here: Manage is a link.
-    expect(screen.getByRole("link", { name: "Manage" }).getAttribute("href")).toBe("/publish/harbour/manage");
     expect(confirm.querySelector("input")).toBeNull();
     expect(document.querySelector("input[type=password], input[type=checkbox]")).toBeNull();
     const yes = screen.getByRole("button", { name: "Yes, publish it" });
@@ -103,7 +101,7 @@ describe("Publish", () => {
   it("a draft: publishing doesn't put it in the store, and players get it once its maker does", () => {
     show({ draft: true });
     expect(screen.getByRole("region", { name: "Publish version 1.4" }).textContent).toContain(
-      "It passed SLAPorSLOP's checks. Once you publish it, SLAPorSLOP signs it and it's the version players will get. Publishing doesn't put the app in the store: Put it in the store, on its Manage page, does.",
+      "It passed SLAPorSLOP's checks. Once you publish it, SLAPorSLOP signs it and it's the version players will get. Publishing doesn't put the app in the store: you do that next.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Publish version 1.4…" }));
     expect(screen.getByRole("group", { name: "Publish version 1.4" }).textContent).toContain(
@@ -115,7 +113,7 @@ describe("Publish", () => {
     show({ comingSoon: true });
     const panel = screen.getByRole("region", { name: "Publish version 1.4" }).textContent;
     expect(panel).toContain(
-      "Once you publish it, SLAPorSLOP signs it and it's the version players will get. Nobody can download a Coming soon page's builds: moving the page to Beta (Move to Beta, at the top of this page) is what lets players get it.",
+      "Once you publish it, SLAPorSLOP signs it and it's the version players will get. Players can get it once you move the page to Beta, at the top of this page.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Publish version 1.4…" }));
     const confirm = screen.getByRole("group", { name: "Publish version 1.4" }).textContent;
@@ -128,11 +126,11 @@ describe("Publish", () => {
     show({ comingSoon: true, draft: true });
     const panel = screen.getByRole("region", { name: "Publish version 1.4" }).textContent;
     expect(panel).toContain("Publishing doesn't put the app in the store");
-    expect(panel).toContain("Nobody can download a Coming soon page's builds");
+    expect(panel).toContain("Players can get it once you move the page to Beta");
     cleanup();
     show({ comingSoon: true, browser: true });
     expect(screen.getByRole("region", { name: "Publish version 1.4" }).textContent).toContain(
-      "Once you publish it, it's the address Play will open. Play opens nothing on a Coming soon page: moving the game to Beta (Move to Beta, at the top of this page) is what lets players play it.",
+      "Once you publish it, it's the address Play will open. Players can play it once you move the game to Beta, at the top of this page.",
     );
   });
 

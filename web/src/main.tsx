@@ -21,6 +21,8 @@ import { Releases } from "./pages/Releases";
 import { Builds } from "./pages/Builds";
 import { Fixes } from "./pages/Fixes";
 import { Manage } from "./pages/Manage";
+import { Players } from "./pages/Players";
+import { AppSettings } from "./pages/AppSettings";
 import { MakerStats } from "./pages/MakerStats";
 import { Download } from "./pages/Download";
 import { ChatPage } from "./pages/Chat";
@@ -77,6 +79,8 @@ const router = createBrowserRouter([
       { path: "/publish/:slug/builds", element: <Builds /> },
       { path: "/publish/:slug/fixes", element: <Fixes /> },
       { path: "/publish/:slug/manage", element: <Manage /> },
+      { path: "/publish/:slug/players", element: <Players /> },
+      { path: "/publish/:slug/settings", element: <AppSettings /> },
       { path: "/library/:slug?", element: <Library /> },
       { path: "/download", element: <Download /> },
       { path: "/admin", element: <Admin /> },

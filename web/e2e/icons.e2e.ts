@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // App icons (`icon` in .slop/media.json, crates/slop-api/src/media.rs; components/AppIcon.tsx and
 // IconSlot.tsx): on store tiles and the app page, the icon, else a square from the thumbnail,
-// else the letter; the Edit store page's Icon slot in each state, with its crop helper; and the
+// else the letter; the Store page tab's Icon slot in each state, with its crop helper; and the
 // new-app form's pointer to them.
 //
 // Seeded (examples/e2e_server): Lantern Keep has an approved icon and thumbnail, Neon Drift only
@@ -48,7 +48,7 @@ test("store tiles and app pages show the icon, else a crop of the thumbnail, els
   await expect(head).toHaveAttribute("data-kind", "crop");
 });
 
-test("the Edit store page's Icon slot: missing, waiting, problem, in the store, and a crop to download", async ({ page }) => {
+test("the Store page tab's Icon slot: missing, waiting, problem, in the store, and a crop to download", async ({ page }) => {
   test.setTimeout(120_000);
   await signIn(page, "maker");
   const t = tag();
@@ -65,7 +65,7 @@ test("the Edit store page's Icon slot: missing, waiting, problem, in the store, 
   await expect(slot.getByText(/No icon yet\. That's fine for now: it never holds anything up\./)).toBeVisible();
   await expect(slot.getByText(/players see your app's first letter/)).toBeVisible();
   await expect(slot.locator("pre")).toHaveText('"icon": "icon.png",');
-  await expect(slot.getByRole("link", { name: "Pictures and videos" })).toHaveAttribute("href", "/publish/guide#pictures-and-videos");
+  await expect(slot.getByRole("link", { name: "pictures and videos" })).toHaveAttribute("href", "/publish/guide#pictures-and-videos");
   await expect(slot.locator(".icon-previews .app-icon")).toHaveCount(3);
   await expect(slot.locator(".icon-previews .app-icon").first()).toHaveAttribute("data-kind", "letter");
   // Nothing to crop from yet.
@@ -121,13 +121,12 @@ test("the Edit store page's Icon slot: missing, waiting, problem, in the store, 
   await expect(slot.getByRole("button", { name: "Download icon.png (512×512)" })).toBeEnabled();
 });
 
-test("the new-app form says where the icon and thumbnail come from", async ({ page }) => {
+test("the new-app form says where pictures come next", async ({ page }) => {
   await signIn(page, "maker");
   await page.goto("/publish/new");
   const hint = page.locator(".new-app-pictures");
-  await expect(hint).toContainText("your app's icon, thumbnail, screenshots and videos live in your repository");
-  await expect(hint.locator("code")).toHaveText(".slop/media.json");
-  await expect(hint.getByRole("link", { name: "Pictures and videos" })).toHaveAttribute("href", "/publish/guide#pictures-and-videos");
-  await hint.getByRole("link", { name: "Pictures and videos" }).click();
+  await expect(hint).toHaveText("Next, on the draft's Store page tab: pictures and videos.");
+  await expect(hint.getByRole("link", { name: "pictures and videos" })).toHaveAttribute("href", "/publish/guide#pictures-and-videos");
+  await hint.getByRole("link", { name: "pictures and videos" }).click();
   await expect(page.locator("#pictures-and-videos")).toBeVisible();
 });

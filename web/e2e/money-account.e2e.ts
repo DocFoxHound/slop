@@ -157,16 +157,16 @@ test("a maker with apps but no Stripe account is shown where to turn donations o
   });
   await page.reload();
   const hint = page.getByRole("region", { name: "Want donations?" });
-  await expect(hint).toContainText("Turn them on per app: Publish → your app → Manage → Donations.");
+  await expect(hint).toContainText("Turn them on per app: Publish → your app → Store page → Get paid.");
   await expect(hint).toContainText("Stripe's own sign-up (you need to be 18 or older)");
   await expect(hint).toContainText("SLAPorSLOP's fee is 5%, and donations never unlock anything.");
   await expect(hint.getByRole("listitem")).toHaveCount(1);
   await expect(page.locator("section#receiving")).toHaveCount(0);
   const link = hint.getByRole("link", { name: "Set up donations for Mia's First Game" });
-  await expect(link).toHaveAttribute("href", "/publish/mias-first/manage#donations");
+  await expect(link).toHaveAttribute("href", "/publish/mias-first#donations");
   // The link lands on the app's Donations panel.
   await link.click();
-  await expect(page).toHaveURL(/\/publish\/mias-first\/manage#donations$/);
+  await expect(page).toHaveURL(/\/publish\/mias-first#donations$/);
   const panel = page.locator("section#donations");
   await expect(panel.getByRole("heading", { name: "Donations" })).toBeVisible();
   await expect(panel).toBeInViewport();

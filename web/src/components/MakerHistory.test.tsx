@@ -42,7 +42,7 @@ describe("HistoryPanel", () => {
     await screen.findByText("Players and first plays per day");
     expect(within(panel()).getByRole("heading", { name: "History", level: 2 })).toBeTruthy();
     expect(screen.getByText("Library adds per day")).toBeTruthy();
-    expect(screen.getByText(/Totals only, never who\./)).toBeTruthy();
+    expect(screen.getByText(/Each day's totals, never who\./)).toBeTruthy();
     // Who isn't counted (amendment 9.1).
     expect(screen.getByText(/Your own plays and adds aren't counted, and neither are plays by people who switched off "Share my playtime"\./)).toBeTruthy();
     const titles = container.querySelectorAll("svg title");

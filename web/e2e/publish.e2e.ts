@@ -40,8 +40,7 @@ test("a maker creates a store page, submits a release that passes the checks, an
   expect(manifest.payload).toBeTruthy();
   // Then putting it in the store is hers, from the progress (or Manage).
   const progress = maker.getByRole("region", { name: "Publishing progress" });
-  await expect(progress.locator("li.step").filter({ hasText: "In the store" })).toContainText(
-    "Ready: put it in the store when you want players to find it.",
-  );
+  await expect(progress).toContainText("Next: put it in the store");
+  await expect(progress).toContainText("Ready: put it in the store when you want players to find it.");
   await expect(progress.getByRole("button", { name: "Put it in the store…" })).toBeVisible();
 });

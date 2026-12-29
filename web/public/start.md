@@ -36,7 +36,7 @@ Both is fine: do one, then the other.
 - Choose the licence for their code (see below), and anything else that's their decision.
 - Approve their AI tool's connection to SLAPorSLOP, and their GitHub sign-in, in their browser.
 - Press **Publish** on each release that passed SLAPorSLOP's checks, and, the first time, **Put it
-  in the store** on the app's Manage page. An AI agent can't do either.
+  in the store** on the app's Overview. An AI agent can't do either.
 
 Everything else is yours: the repository, the code changes SLAPorSLOP needs, the store page or
 People page text, the pictures, the releases, and fixing what SLAPorSLOP's checks find.

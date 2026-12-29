@@ -8,7 +8,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { accountNav, apiError, call, fake, openAccount, stubPasskeys, tweak } from "./accounts-helpers";
 import type { Page } from "@playwright/test";
 
-import { expect, server, signIn, test } from "./fixtures";
+import { expect, openFold, server, signIn, test } from "./fixtures";
 
 /** A new Ed25519 public key, as the line in id_ed25519.pub. */
 function sshPublicKey(): string {
@@ -417,7 +417,7 @@ test.describe("a private repository's token", () => {
       status: 422,
       body: apiError("invalid", "GitLab said 401 Unauthorized: check the token and its scopes", "repo_token"),
     });
-    await page.goto("/publish/mias-first/manage");
+    await page.goto("/publish/mias-first/settings");
     const panel = page.locator("section").filter({ has: page.getByRole("heading", { name: "Private repository access" }) });
     await expect(panel).toContainText("SLAPorSLOP needs a read-only token to fetch releases from this private repository and share them.");
     // Guessed from the repository's address.
@@ -454,7 +454,7 @@ test.describe("a private repository's token", () => {
       saved = false;
       return { status: 204, body: undefined };
     });
-    await page.goto("/publish/mias-first/manage");
+    await page.goto("/publish/mias-first/settings");
     const panel = page.locator("section").filter({ has: page.getByRole("heading", { name: "Private repository access" }) });
     await panel.getByLabel("Read-only token").fill("glpat-abc");
     await panel.getByRole("button", { name: "Save token" }).click();
@@ -472,7 +472,8 @@ test.describe("a private repository's token", () => {
       status: 200,
       body: { saved: false, kind: null, saved_at: null, last_used_at: null, available: false, github: false },
     });
-    await page.goto("/publish/mias-first/manage");
+    await page.goto("/publish/mias-first/settings");
+    await openFold(page, "Private repository access");
     await expect(page.getByText("This server can't keep repository tokens yet.")).toBeVisible();
   });
 });

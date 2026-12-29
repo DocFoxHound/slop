@@ -3,7 +3,7 @@
 // and they take donations): Rate it at the top for a player who played it, otherwise why not with
 // the step to take right there; "Rated in Beta" on the votes; the Donate button always there next
 // to Get it, saying why donations are off, with the maker's fix in its panel. Also the maker's Get
-// paid section on the Edit store page. Remy's Beta game is this file's own; it leaves the store
+// paid section on the Store page tab. Remy's Beta game is this file's own; it leaves the store
 // again at the end.
 import AxeBuilder from "@axe-core/playwright";
 import type { Page, Route } from "@playwright/test";
@@ -175,7 +175,7 @@ test("Donate is always there on a Beta page, next to Get it: why donations are o
   await maker.unrouteAll({ behavior: "wait" });
 });
 
-test("the Edit store page has a Get paid section beside the pictures, with every step to set it up", async ({ page }) => {
+test("the Store page tab has a Get paid section after the pictures, with every step to set it up", async ({ page }) => {
   await signIn(page, "pendingCreative");
   const section = page.getByRole("region", { name: "Get paid: donations" });
   const settings = path(`/v1/apps/${beta}/donations/settings`);
@@ -185,10 +185,12 @@ test("the Edit store page has a Get paid section beside the pictures, with every
   await page.goto(`/publish/${beta}`);
   await expect(page.getByRole("heading", { name: "Basics" })).toBeVisible();
   await expect(section.getByText("Payments aren't switched on on this server yet.")).toBeVisible();
-  // Beside the pictures, after the store page form (on a wide screen).
-  const side = await section.boundingBox();
+  // After the pictures, and named down the side.
+  const after = await section.boundingBox();
   const pictures = await page.getByRole("heading", { name: "Pictures & videos" }).boundingBox();
-  expect(side!.x).toBeGreaterThan(pictures!.x);
+  expect(after!.y).toBeGreaterThan(pictures!.y);
+  await page.getByRole("navigation", { name: "Parts of the store page" }).getByRole("link", { name: "Get paid" }).click();
+  await expect(section).toBeInViewport();
 
   // Not set up: the tax notice, then Stripe's sign-up, coming back to this page.
   await page.unroute(settings);
@@ -228,10 +230,10 @@ test("the Edit store page has a Get paid section beside the pictures, with every
 test("a new app's form says where getting paid is set up", async ({ page }) => {
   await signIn(page, "pendingCreative");
   await page.goto("/publish/new");
-  await expect(page.getByText(/Getting paid: players can donate to you once it's in Beta or released/)).toBeVisible();
+  await expect(page.getByText(/Get paid, for donations through Stripe once it's in Beta or released/)).toBeVisible();
   // Not for Private, which takes no donations.
   await page.getByRole("radio", { name: /Private/ }).check();
-  await expect(page.getByText(/Getting paid:/)).toHaveCount(0);
+  await expect(page.getByText(/for donations through Stripe/)).toHaveCount(0);
 });
 
 test("the API: Beta votes count, and anyone signed out can read the donate box", async () => {

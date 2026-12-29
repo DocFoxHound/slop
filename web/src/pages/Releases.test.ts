@@ -78,7 +78,7 @@ describe("a browser game's releases", () => {
     expect(statusText("revoked", true).help).toContain("Play no longer opens it");
     // Downloads keep theirs.
     expect(statusText("fetching", false).label).toBe("CHECKING FILES");
-    expect(statusText("approved", false).help).toContain("Signed by SLAPorSLOP when you published it");
+    expect(statusText("approved", false).help).toBe("Signed by SLAPorSLOP and out for players.");
   });
 
   it("names the new statuses: on hold, and passed but not published", () => {
@@ -116,7 +116,7 @@ describe("a browser game's releases", () => {
     const t = statusText("ready", false, false, true);
     expect(t.label).toBe("PASSED, NOT PUBLISHED");
     expect(t.help).toBe("It passed SLAPorSLOP's checks, but something must be fixed before you can publish it. Below: what, and what you can do.");
-    expect(statusText("approved", false, false, true).help).toContain("Players can install it");
+    expect(statusText("approved", false, false, true).help).toContain("out for players");
   });
 });
 

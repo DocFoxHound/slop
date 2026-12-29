@@ -1126,7 +1126,7 @@ async fn releases_left_waiting_are_settled_at_startup(db: PgPool) {
     let said = notices(&app, maker_id).await;
     assert!(
         said.iter().any(|(t, b)| t == "Game: players aren't held at 1.0.0"
-            && b == "You asked to hold players at 1.0.0, then published 1.1.0, so players get 1.1.0. To hold them at an earlier version, ask again on the Manage page."),
+            && b == "You asked to hold players at 1.0.0, then published 1.1.0, so players get 1.1.0. To hold them at an earlier version again, choose it on the Releases page."),
         "{said:?}"
     );
     // One made after it is applied, as such requests now are at once. Again: nothing more.

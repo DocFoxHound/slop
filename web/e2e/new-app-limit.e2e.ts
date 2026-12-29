@@ -45,11 +45,11 @@ test("a maker's second new app waits, they ask staff from their pages, and staff
   await expect(setting.getByRole("status")).toHaveText("Saved.");
   await expect(setting.locator("summary")).toContainText("(one every 14 days)");
 
-  // The second app can't go in yet: its Manage page says so, and leads to asking.
+  // The second app can't go in yet: its Overview says so, and leads to asking.
   const maker = await newPage(browser);
   await signIn(maker, "maker2");
   await maker.goto(`/publish/${second}/manage`);
-  const step = maker.getByRole("region", { name: "Not in the store yet" });
+  const step = maker.getByRole("region", { name: "Publishing progress" });
   await expect(step).toContainText("Each maker puts one new app in the store every 14 days, and you put Pace One in on");
   await expect(step.getByRole("button", { name: "Put it in the store…" })).toHaveCount(0);
   await step.getByRole("link", { name: "ask SLAPorSLOP staff" }).click();

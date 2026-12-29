@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The maker's donation settings and totals, on the Manage page and the store page editor
+// The maker's donation settings and totals, on the Store page tab
 // (PAYMENTS §4–6), and the short version on the app's own store page where donations are off.
 // One Stripe account per app: the maker's own. Breakdowns appear only from 10 donations up
 // (METRICS §3).
@@ -65,8 +65,9 @@ export function DonationsPanel({
   );
 }
 
-/** Staff stopped this app's donations: why, and the maker's way to ask for them back. */
-function HoldNotice({ slug }: { slug: string }) {
+/** Staff stopped this app's donations: why, and the maker's way to ask for them back. Also on the
+ *  Overview, so it isn't missed. */
+export function HoldNotice({ slug }: { slug: string }) {
   const hold = useLoad(() => api.donations.hold(slug), [slug]);
   if (!hold.data?.open) return null;
   const h = hold.data.open;
@@ -220,7 +221,7 @@ function EnableDonations({ status, onDone, slug, returnTo }: { status: string; o
     setBusy(true);
     setError(undefined);
     try {
-      const res = await gate.guard(() => api.donations.onboard({ tax_notice_ack: ack, confirm_adult: adult, return_to: returnTo ?? `/publish/${slug}/manage#donations` }));
+      const res = await gate.guard(() => api.donations.onboard({ tax_notice_ack: ack, confirm_adult: adult, return_to: returnTo ?? `/publish/${slug}#donations` }));
       if (res.url) await openExternal(res.url);
       else onDone();
     } catch (err) {
@@ -233,9 +234,8 @@ function EnableDonations({ status, onDone, slug, returnTo }: { status: string; o
     <div className="form">
       {gate.prompt}
       <p>
-        Donations go straight to your own Stripe account. SLAPorSLOP takes a 5% platform fee; donors pay the card processing on
-        top, so you receive the amount they chose less 5%. Donations never unlock anything, and your app can't tell who
-        donated.
+        Donations go straight to your own Stripe account: you receive what donors chose, less SLAPorSLOP's 5% fee. Donations
+        never unlock anything, and your app can't tell who donated.
       </p>
       {status === "pending" && <p className="notice">Stripe is still checking your account. Finish Stripe's sign-up, then come back.</p>}
       {status === "restricted" && <p className="notice">Stripe needs more from you before donations can arrive. Open Stripe to fix it.</p>}

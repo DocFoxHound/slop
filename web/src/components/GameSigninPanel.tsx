@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Sign in with SLAPorSLOP, on Manage (crates/slop-api/src/game_signin.rs; publishing guide "Sign
+// Sign in with SLAPorSLOP, in Settings (crates/slop-api/src/game_signin.rs; publishing guide "Sign
 // in with SLAPorSLOP"): the maker turns it on and gets their game's client ID and secret (the
 // secret shown once), lists the browser's return addresses, makes a new secret, or turns it off.
 // Not shown for a dedicated server: its game signs players in.
@@ -11,6 +11,7 @@ import { api, ApiError, type GameSigninSettings } from "../api";
 import { formatDate, formatDateTime } from "../format";
 import { useLoad } from "../hooks";
 import { CopyLine } from "./CopyLine";
+import { Fold } from "./Fold";
 
 /** The return addresses as the maker typed them: one a line. Exported for tests. */
 export function parseReturns(text: string): string[] {
@@ -50,21 +51,19 @@ export function GameSigninPanel({ slug }: { slug: string }) {
 
   if (!s) {
     return (
-      <section className="panel panel-pad" aria-labelledby="game-signin-title">
-        <h2 id="game-signin-title">Sign in with SLAPorSLOP</h2>
+      <Fold id="game-signin" title="Sign in with SLAPorSLOP">
         <p className="muted small">{settings.error ? "Couldn't load this." : "Loading…"}</p>
-      </section>
+      </Fold>
     );
   }
   const typed = returns ?? s.return_addresses.join("\n");
 
   return (
-    <section className="panel panel-pad game-signin-panel" aria-labelledby="game-signin-title">
-      <h2 id="game-signin-title">Sign in with SLAPorSLOP</h2>
+    <Fold id="game-signin" className="game-signin-panel" title="Sign in with SLAPorSLOP" state={s.on ? "On" : "Off"}>
       <p className="muted small">
-        For games with their own accounts: players are signed in to your game with their SLAPorSLOP account, with nothing to type.
-        Your game's server learns their name, picture and an ID only your game gets, never their email. Players say yes once. You
-        need a server to keep the secret: see <Link to="/publish/guide#sign-in-with-slaporslop">the guide</Link>.
+        For games with their own accounts and server: players sign in to your game with their SLAPorSLOP account. Your server
+        learns their name, picture and an ID only your game gets, never their email.{" "}
+        <Link to="/publish/guide#sign-in-with-slaporslop">How to set it up</Link>.
       </p>
       {!s.on ? (
         <button type="button" className="btn small slime" disabled={busy} onClick={() => void run(() => api.gameSignin.turnOn(slug))}>
@@ -197,6 +196,6 @@ export function GameSigninPanel({ slug }: { slug: string }) {
           {error}
         </p>
       )}
-    </section>
+    </Fold>
   );
 }

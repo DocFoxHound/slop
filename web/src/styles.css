@@ -421,6 +421,7 @@ button.chip:disabled { opacity: 0.4; cursor: not-allowed; }
 .library-art .art .initial { font-size: 34px; }
 .library-info { min-width: 0; }
 .release-list > li { display: flex; flex-direction: column; gap: 6px; }
+.release-list > li.title-row { flex-direction: row; }
 .release-list p { margin: 0; }
 .file-row { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; margin: 0; }
 .file-row legend { font-weight: 600; font-size: 13px; padding: 0 6px; }
@@ -583,8 +584,6 @@ main .muted a:not(.btn):not(.chip), main .empty-state a:not(.btn):not(.chip), ma
 .hold-write textarea { width: 100%; }
 .past-hold > summary { cursor: pointer; }
 .note-action label { display: flex; flex-direction: column; gap: 2px; }
-.list-panel { margin-bottom: 16px; }
-.list-panel h2 { margin-top: 0; }
 .source-checks ul { margin: 4px 0; padding-left: 18px; }
 .admin .row-actions { margin-top: 8px; }
 .audit { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 16px; }
@@ -1898,8 +1897,8 @@ label.check.news-switch input { flex: none; width: 18px; height: 18px; margin: 0
 .maker-head { display: flex; align-items: center; gap: 16px; margin: 6px 0 14px; }
 .maker-name { flex: 1; min-width: 0; }
 .maker-name .page-title { margin-bottom: 4px; overflow-wrap: anywhere; }
-.stage-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 28px; align-items: center; padding: 16px 18px; margin-bottom: 6px; }
-.stage-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.stage-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 28px; align-items: center; padding: 12px 18px; margin-bottom: 6px; }
+.stage-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px 28px; }
 .stage-step { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
 .stage-dot { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; border: 2px solid var(--line); color: var(--muted); }
 .stage-step.done .stage-dot { background: var(--slime-soft); border-color: var(--slime); color: var(--slime); }
@@ -1932,17 +1931,88 @@ label.check.news-switch input { flex: none; width: 18px; height: 18px; margin: 0
 .save-bar .actions { justify-content: flex-start; }
 .save-bar .form-error { margin: 0; }
 .request-item { padding-top: 12px; border-top: 1px solid var(--line); }
-.maker-form label.check { flex-wrap: wrap; }
-.maker-form label.check > .hint { flex-basis: 100%; padding-left: 28px; }
+/* A box or a dot beside its words, however many lines they take. */
+.maker .form label.check { align-items: flex-start; }
+.maker .form label.check > span { flex: 1; min-width: 0; }
+.maker-form .maker-main > *, .editor .maker-main > * { min-width: 0; }
+.editor > div > .maker-main { margin-top: 16px; }
+
+/* Folded sections (components/Fold.tsx): a heading, how it stands now, and the rest a press away. */
+.fold > details > summary { display: flex; align-items: center; gap: 12px; padding: 14px 18px; cursor: pointer; list-style: none; border-radius: var(--radius); }
+.fold > details > summary::-webkit-details-marker { display: none; }
+.fold > details > summary::after { content: "▸"; margin-left: auto; color: var(--muted); transition: transform 0.12s; }
+.fold > details[open] > summary::after { transform: rotate(90deg); }
+.fold > details > summary:hover h2 { color: var(--slime); }
+.fold > details > summary h2 { margin: 0; font-size: 16px; flex: none; }
+.fold-state { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.fold-body { padding: 2px 18px 18px; }
+.fold.form .fold-body, .settings-list .fold-body { display: flex; flex-direction: column; gap: 14px; }
+.settings-list .fold-body > p { margin: 0; }
+.fold.form { display: block; }
+.settings-list { display: grid; gap: 10px; max-width: 860px; }
+.explain > summary { cursor: pointer; color: var(--muted); width: fit-content; }
+.explain > summary:hover { color: var(--text); }
+.explain p { margin: 8px 0 0; }
+.explain > .steps, .explain > .panel, .explain > .kv, .explain > .maker-main { margin-top: 12px; }
+
+.maker .panel h2 { font-size: 17px; margin: 0 0 8px; }
+.maker .fold h2, .maker .title-row h2, .maker .form > h2 { margin: 0; }
+.maker .form > p, .maker .form > .notice { margin: 0; }
+.fold > details > summary::after { font-size: 15px; }
+
+/* The way into the store (components/PublishProgress.tsx): five stops, then the one it's at. */
+.path { list-style: none; margin: 0; padding: 0; display: flex; }
+.path-stop { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; position: relative; text-align: center; font-size: 13px; font-weight: 700; color: var(--muted); }
+.path-stop + .path-stop::before { content: ""; position: absolute; top: 13px; right: calc(50% + 20px); width: calc(100% - 40px); height: 2px; background: var(--line); }
+.path-stop.done + .path-stop::before { background: var(--slime); }
+.path-dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; background: var(--panel-3); color: var(--muted); }
+.path-stop.done, .path-stop.active, .path-stop.problem { color: var(--text); }
+.path-stop.done .path-dot { background: var(--slime-soft); color: var(--slime); }
+.path-stop.active .path-dot { background: rgba(251, 191, 36, 0.16); color: var(--warn); box-shadow: 0 0 0 2px var(--warn); }
+.path-stop.problem .path-dot { background: rgba(248, 113, 113, 0.16); color: var(--bad); box-shadow: 0 0 0 2px var(--bad); }
+.path-now { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.path-words { flex: 1 1 320px; min-width: 0; }
+.path-words p { margin: 0; }
+.path-words p + p { margin-top: 2px; }
+.path-words a { text-decoration: underline; }
+.path-now .step-state { margin-left: 4px; }
+.path-now.active .step-state { color: var(--warn); }
+.path-now.problem .step-state { color: var(--bad); }
+.path-now .list-in-store:has(.stage-confirm) { flex-basis: 100%; }
+.progress > .explain { margin-top: 10px; }
+
+/* Overview (pages/Manage.tsx): the numbers, and the everyday jobs. */
+.glance, .jobs { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.glance { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.jobs { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.glance-tile, .job { display: flex; flex-direction: column; gap: 2px; height: 100%; padding: 14px 16px; color: var(--text); }
+.glance-tile { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.glance-tile b { font-size: 20px; }
+.glance-tile:hover, .job:hover { border-color: var(--slime); text-decoration: none; }
+
+/* Store page (pages/Publish.tsx): its parts down the side. */
+.editor { display: grid; grid-template-columns: 180px minmax(0, 820px); gap: 24px; align-items: start; }
+.editor-alone { max-width: 820px; }
+.editor-index { position: sticky; top: 12px; display: flex; flex-direction: column; border-left: 2px solid var(--line); }
+.editor-index a { padding: 6px 12px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.editor-index a:hover { color: var(--text); text-decoration: none; }
 .rating-tables { display: flex; flex-wrap: wrap; gap: 8px 32px; align-items: flex-start; }
 @media (max-width: 960px) {
   .maker-cols { grid-template-columns: minmax(0, 1fr); }
   .stage-bar { grid-template-columns: minmax(0, 1fr); }
-  .stage-steps { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .editor { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .editor-index { position: static; flex-direction: row; overflow-x: auto; border-left: 0; border-bottom: 1px solid var(--line); }
+  .editor-index a { white-space: nowrap; }
   .stage-action { justify-self: start; text-align: left; max-width: none; }
   .stage-action .row-actions { justify-content: flex-start; }
   .maker-head { flex-wrap: wrap; }
   .maker-name { flex-basis: calc(100% - 72px); }
+}
+@media (max-width: 560px) {
+  .path-stop { font-size: 11px; }
+  .fold > details > summary { flex-wrap: wrap; position: relative; padding-right: 40px; }
+  .fold > details > summary::after { position: absolute; right: 18px; }
+  .glance { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* Friends: people found by name (pages/Friends.tsx), and a profile link to copy. */

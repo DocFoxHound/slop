@@ -573,13 +573,13 @@ impl NotListable {
                 .into(),
             Self::NoRelease(stage) => format!(
                 "{} app needs a published release before it's listed, and it has none yet: its \
-                 maker submits one from Releases & progress and publishes it once it passes the \
+                 maker submits one from its Releases page and publishes it once it passes the \
                  checks. A Coming soon page can be listed without one.",
                 capitalized(stage_words(*stage))
             ),
             Self::NoAddress(stage) => format!(
                 "{} browser game needs a published play address before it's listed, and it has \
-                 none yet: its maker gives one on Releases & progress and publishes it once it \
+                 none yet: its maker gives one on its Releases page and publishes it once it \
                  passes the checks. A Coming soon page can be listed without one.",
                 capitalized(stage_words(*stage))
             ),
@@ -602,11 +602,11 @@ impl NotListable {
                               from it: launch it through SLAPorSLOP once. A reviewer then puts it back."
                 .into(),
             Self::NoRelease(_) => "It stays out of the store until a release is published: submit \
-                                   one from Releases & progress and publish it once it passes the \
+                                   one from its Releases page and publish it once it passes the \
                                    checks. A reviewer then puts it back."
                 .into(),
             Self::NoAddress(_) => "It stays out of the store until a play address is published: \
-                                   give it on Releases & progress and publish it once it passes \
+                                   give it on its Releases page and publish it once it passes \
                                    the checks. A reviewer then puts it back."
                 .into(),
             Self::PicturesWaiting => "It stays out of the store until its new pictures are \

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { api, ApiError } from "../api";
 import { formatDate } from "../format";
 import { useLoad } from "../hooks";
+import { Fold } from "./Fold";
 
 /** On the store page: play the demo now (opens on the play origin). */
 export function DemoButton({ demo }: { demo: { url: string; ends_at: string } | null }) {
@@ -21,7 +22,9 @@ export function DemoButton({ demo }: { demo: { url: string; ends_at: string } | 
   );
 }
 
-/** On the Manage page: offer a browser demo while the game is new. */
+const DEMO_STATE: Record<string, string> = { live: "Live", fetching: "Being checked", failed: "Didn't work", ended: "Ended" };
+
+/** In Settings: offer a browser demo while the game is new. */
 export function DemoPanel({ slug }: { slug: string }) {
   const status = useLoad(() => api.demo.status(slug), [slug]);
   const [url, setUrl] = useState("");
@@ -41,13 +44,11 @@ export function DemoPanel({ slug }: { slug: string }) {
   };
   const d = s.demo;
   return (
-    <section className="panel panel-pad" aria-labelledby="demo-title">
-      <h2 id="demo-title">Browser demo</h2>
+    <Fold id="demo" title="Browser demo" state={d ? DEMO_STATE[d.status] ?? d.status : "None"} open={d?.status === "failed"}>
       <p className="muted small">
-        For its first {s.days} days, a new game can be played in the browser from its store page, free, with nothing to
-        install. Attach a web build (a .zip with index.html, like Godot's Web export) to a release on your repository.
-        SLAPorSLOP scans it and hosts it until {s.eligible_until ? formatDate(s.eligible_until) : "its days are up"}, then
-        deletes it. Demos can't go online.
+        Let players try it from the store page for its first {s.days} days, with nothing to install. Attach a web build (a
+        .zip with index.html) to a release on your repository; SLAPorSLOP scans it and hosts it until{" "}
+        {s.eligible_until ? formatDate(s.eligible_until) : "its days are up"}. Demos can't go online.
       </p>
       {d && (
         <p>
@@ -91,6 +92,6 @@ export function DemoPanel({ slug }: { slug: string }) {
           End the demo now
         </button>
       )}
-    </section>
+    </Fold>
   );
 }

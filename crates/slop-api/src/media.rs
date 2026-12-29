@@ -1165,7 +1165,7 @@ pub fn missing_icon() -> Fix {
              the app doesn't have. Save it as .slop/icon.png and add {ICON_LINE} to \
              .slop/media.json (if there's no media.json yet, create it containing \
              {{ {ICON_LINE} }}). Commit and push, then run check_pictures (or the owner presses \
-             Check my repository now under Edit store page). A person reviews it with the other \
+             Check my repository now on the Store page tab). A person reviews it with the other \
              pictures before it shows."
         ),
         guide_section: Some(GUIDE_SECTION),

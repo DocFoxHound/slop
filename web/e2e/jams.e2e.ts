@@ -6,7 +6,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 
 import { closePages, MAKER, newPage, ok, tag } from "./admin-helpers";
-import { expect, server, signIn, test } from "./fixtures";
+import { expect, openFold, server, signIn, test } from "./fixtures";
 import { delist, draftApp, list } from "./store-helpers";
 
 const t = tag();
@@ -59,14 +59,17 @@ test("staff run a jam, a maker enters it, and players find the entry", async ({ 
   await form.getByRole("button", { name: "Make the jam" }).click();
   await expect(jams.getByText("0 entries")).toBeVisible();
 
-  // The maker enters a draft from its Manage page.
+  // The maker enters a draft from its Overview.
   const maker = await newPage(browser);
   await signIn(maker, MAKER);
   await maker.goto(`/publish/${app}/manage`);
   const panel = maker.getByRole("region", { name: `Game jam: Tiny Worlds ${t}` });
   await panel.getByRole("button", { name: "Enter this app" }).click();
   await expect(panel).toContainText("This app is your entry. It shows among the entries once it's in the store.");
-  await expect(maker.getByRole("region", { name: "Rating badge" }).getByRole("img", { name: "Your badge now" })).toBeVisible();
+  await axe(maker);
+  await maker.goto(`/publish/${app}/settings`);
+  const badge = await openFold(maker, "Rating badge");
+  await expect(badge.getByRole("img", { name: "Your badge now" })).toBeVisible();
   await axe(maker);
 
   // It isn't on the jam's page until it's in the store.
@@ -90,8 +93,8 @@ test("staff run a jam, a maker enters it, and players find the entry", async ({ 
   // Shared somewhere, the link shows the jam; the badge is a picture anywhere.
   const html = await (await fetch(`${server.url}/jams/${jam}`)).text();
   expect(html).toContain(`<meta property="og:title" content="Tiny Worlds ${t}`);
-  const badge = await fetch(`${server.url}/badge/${app}.svg`);
-  expect(badge.headers.get("content-type")).toContain("image/svg+xml");
+  const picture = await fetch(`${server.url}/badge/${app}.svg`);
+  expect(picture.headers.get("content-type")).toContain("image/svg+xml");
 });
 
 test("a link we hand out counts who opened it, and leaves the address clean", async ({ browser, page }) => {

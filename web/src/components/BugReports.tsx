@@ -10,6 +10,7 @@ import { formatDate } from "../format";
 import { useLoad } from "../hooks";
 import { desktop, detectOs, isDesktop } from "../platform";
 import { useLaunched } from "./AppUpdates";
+import { Explain } from "./Fold";
 import { InlineIcon } from "./StoreIcons";
 
 type Crash = { slug: string; code: number | null; log: string };
@@ -100,7 +101,7 @@ export function BugReports({ slug, version, browser = false }: { slug: string; v
       <h2 id="bugs-title">Bug reports</h2>
       {l.is_maker ? (
         <p className="muted small">
-          Players' reports are on your <Link to={`/publish/${slug}/manage#bug-reports`}>Manage page</Link>.
+          Players' reports are on your <Link to={`/publish/${slug}/players#bug-reports`}>Players tab</Link>.
         </p>
       ) : (
         <p className="muted small">Something broken? Tell the maker. Only they and SLAPorSLOP staff see the details.</p>
@@ -210,9 +211,9 @@ export function BugReportsPanel({ slug, repoUrl, accepting }: { slug: string; re
   };
   return (
     <section className="panel panel-pad" id="bug-reports" aria-labelledby="maker-bugs-title">
+      <div className="title-row spread">
       <h2 id="maker-bugs-title">Bug reports</h2>
-      {!accepting && <p className="notice small">You've turned bug reports off on the store page.</p>}
-      <label>
+      <label className="small">
         Show{" "}
         <select value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="open">Open</option>
@@ -222,12 +223,18 @@ export function BugReportsPanel({ slug, repoUrl, accepting }: { slug: string; re
           <option value="all">All</option>
         </select>
       </label>
+      </div>
+      {!accepting && (
+        <p className="notice small">
+          You've turned bug reports off on the <Link to={`/publish/${slug}#for-players`}>store page</Link>.
+        </p>
+      )}
       {error && (
         <p className="form-error" role="alert">
           {error}
         </p>
       )}
-      {list.data?.reports.length === 0 && <p className="muted">None.</p>}
+      {list.data?.reports.length === 0 && <p className="muted">{status === "open" ? "None waiting for you." : "None."}</p>}
       <ul className="offer-list">
         {list.data?.reports.map((r) => (
           <MakerReport key={r.id} r={r} link={issueLink(repoUrl, r)} onUpdate={update} />
@@ -297,10 +304,6 @@ export function ReleaseFeedbackPanel({ slug }: { slug: string }) {
   return (
     <section className="panel panel-pad" aria-labelledby="feedback-title">
       <h2 id="feedback-title">How each release landed</h2>
-      <p className="muted small">
-        From votes cast on each version, reviews written while it was the newest, and bug reports. Phrases are counted,
-        not guessed: each is used in at least two reviews.
-      </p>
       <ul className="offer-list">
         {rows.map((f) => (
           <li key={f.version}>
@@ -316,6 +319,12 @@ export function ReleaseFeedbackPanel({ slug }: { slug: string }) {
           </li>
         ))}
       </ul>
+      <Explain summary="Where this comes from">
+        <p>
+          Votes cast on each version, reviews written while it was the newest, and bug reports. Phrases are counted, not
+          guessed: each is used in at least two reviews.
+        </p>
+      </Explain>
     </section>
   );
 }

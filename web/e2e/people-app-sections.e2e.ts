@@ -39,13 +39,15 @@ test("bug reports: a player says 'me too' and takes it back; the maker answers a
   await ollySection.getByRole("button", { name: "Send to the maker" }).click();
   await expect(ollySection.getByText("Sent to the maker.")).toBeVisible();
 
-  // Mia sees it on her own app's page only as a pointer to Manage, and answers it there.
+  // Mia sees it on her own app's page only as a pointer to Players, and answers it there.
   const mia = await as(browser, "maker", `/app/${ids.listedApp}`);
-  await expect(mia.locator("#bug-reports").getByRole("link", { name: "Manage page" })).toHaveAttribute(
+  await expect(mia.locator("#bug-reports").getByRole("link", { name: "Players tab" })).toHaveAttribute(
     "href",
-    `/publish/${ids.listedApp}/manage#bug-reports`,
+    `/publish/${ids.listedApp}/players#bug-reports`,
   );
+  // The address in notifications sent before Players had its own tab still leads there.
   await mia.goto(`/publish/${ids.listedApp}/manage#bug-reports`);
+  await expect(mia).toHaveURL(new RegExp(`/publish/${ids.listedApp}/players#bug-reports$`));
   const panel = mia.locator("#bug-reports");
   const report = panel.locator("li").filter({ hasText: "Lanterns flicker on the bridge" });
   await expect(report).toContainText("Olly Overdue");

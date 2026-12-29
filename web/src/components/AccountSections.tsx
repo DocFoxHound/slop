@@ -705,7 +705,7 @@ export function AccountMoney() {
 
 /**
  * Makers with apps but no Stripe account yet: where donations are turned on (per app, on its
- * Manage page, which starts Stripe's own sign-up). Private apps take no donations, so they're left
+ * Store page tab, which starts Stripe's own sign-up). Private apps take no donations, so they're left
  * out.
  */
 function DonationsSetupHint() {
@@ -724,7 +724,7 @@ function DonationsSetupHint() {
       </h3>
       <div className="panel panel-pad">
         <p>
-          Turn them on per app: <b>Publish → your app → Manage → Donations</b>. That starts Stripe's own sign-up (you need to
+          Turn them on per app: <b>Publish → your app → Store page → Get paid</b>. That starts Stripe's own sign-up (you need to
           be 18 or older), and donations then go straight to your Stripe account. SLAPorSLOP's fee is 5%, and donations never unlock
           anything.
         </p>
@@ -732,7 +732,7 @@ function DonationsSetupHint() {
           {shown.map((a) => (
             <li key={a.slug}>
               <b>{a.title}</b>{" "}
-              <Link to={`/publish/${a.slug}/manage#donations`} aria-label={`Set up donations for ${a.title}`}>
+              <Link to={`/publish/${a.slug}#donations`} aria-label={`Set up donations for ${a.title}`}>
                 Set up donations
               </Link>
             </li>

@@ -37,6 +37,7 @@ import { AskAboutFailed, PastHold, ReleaseHold } from "../components/ReleaseHold
 import { useInviteGate } from "../components/Invite";
 import { useTermsGate } from "../components/Terms";
 import { ErrorState, ExternalLink, Loading } from "../components/ui";
+import { ReleaseChoice, WherePlayGoes } from "../components/WhatPlayersGet";
 import { CONTENT_LABEL, formatDate, isDedicatedServer, playsInBrowser } from "../format";
 import { useConfirmStep, useDocumentTitle, useInterval, useLoad } from "../hooks";
 import { renderMarkdown } from "../markdown";
@@ -50,12 +51,12 @@ const STATUS: Record<
   fetching: {
     label: "CHECKING FILES",
     badge: "neutral",
-    help: "SLAPorSLOP is downloading, hashing and scanning each file, one at a time: Publishing progress above shows which.",
+    help: "SLAPorSLOP is checking each file, one at a time. You can leave this page: you'll get a notice.",
   },
   awaiting_review: {
     label: "ON HOLD",
     badge: "warn",
-    help: "SLAPorSLOP's checks held it. Below: what was found, and what you can do.",
+    help: "The checks held it.",
   },
   ready: {
     label: "PASSED, NOT PUBLISHED",
@@ -65,7 +66,7 @@ const STATUS: Record<
   approved: {
     label: "PUBLISHED",
     badge: "official",
-    help: "Signed by SLAPorSLOP when you published it. Players can install it, and get it as an update.",
+    help: "Signed by SLAPorSLOP and out for players.",
   },
   rejected: {
     label: "REJECTED",
@@ -100,7 +101,7 @@ const ADDRESS_STATUS: typeof STATUS = {
   awaiting_review: {
     label: "ON HOLD",
     badge: "warn",
-    help: "On hold for SLAPorSLOP staff. Below: why, and what you can do.",
+    help: "On hold for SLAPorSLOP staff.",
   },
   ready: {
     label: "PASSED, NOT PUBLISHED",
@@ -143,7 +144,7 @@ export function statusText(
     return { ...STATUS.ready, help: "It passed every check. Once you publish it, players get it when the page is in Beta." };
   }
   if (!browser && comingSoon && status === "approved") {
-    return { ...STATUS.approved, help: "Signed by SLAPorSLOP when you published it. Players can install it once the page is in Beta." };
+    return { ...STATUS.approved, help: "Signed by SLAPorSLOP. Players can install it once the page is in Beta." };
   }
   if (browser && comingSoon && status === "approved") {
     return { ...ADDRESS_STATUS.approved, help: "Published: Play opens this address once the game is in Beta." };
@@ -297,11 +298,11 @@ export function Releases() {
     [slug, me?.id],
   );
   const server = useLoad(() => api.server(), []);
-  // A release that passed waits for its maker: what publishing it waits for (pictures), and the
-  // hold at an older release it would end.
+  // A release that passed waits for its maker: what publishing it waits for (pictures).
   const anyReady = Boolean(releases.data?.some((r) => r.status === "ready"));
   const media = useLoad(() => (me && anyReady ? api.media(slug) : Promise.resolve(undefined)), [slug, me?.id, anyReady]);
-  const overview = useLoad(() => (me && anyReady ? api.manage(slug) : Promise.resolve(undefined)), [slug, me?.id, anyReady]);
+  // What players get, and the hold at an older release that publishing would end.
+  const overview = useLoad(() => (me ? api.manage(slug) : Promise.resolve(undefined)), [slug, me?.id]);
   const [published, setPublished] = useState<string>();
   // Older links to what moved to its own tab (2026-11-20): "#fixes" and "#slop-check".
   useEffect(() => {
@@ -364,6 +365,10 @@ export function Releases() {
     // The store page now shows its rating; the stage bar may now move on.
     app.reload();
   };
+  const moved = () => {
+    app.reload();
+    overview.reload();
+  };
   const heldAt = overview.data?.held ? overview.data.serving?.version : undefined;
   const comingSoon = app.data.stage === "coming_soon";
   const playsNow = app.data.play_address;
@@ -372,79 +377,182 @@ export function Releases() {
   const newest = releases.data?.[0];
   const fixesKey = newest && `${newest.id}:${newest.status}:${newest.repo_scan?.status ?? ""}`;
 
+  // What waits for its maker, or is being checked, comes before anything else: the newest release,
+  // until it's published (or withdrawn).
+  const latest = releases.data?.find((r) => r.status !== "withdrawn");
+  const underWay = latest && latest.status !== "approved" ? latest : undefined;
+  const past = (releases.data ?? []).filter((r) => r !== underWay);
+  const row = (r: Release) => (
+    <li key={r.id} id={`release-${r.id}`} className="panel panel-pad">
+      <div className="title-row spread">
+        <div className="title-row">
+          <b>{r.version}</b>
+          <span className={`badge ${status(r).badge}`}>{status(r).label}</span>
+          {r.rating && (
+            <span className="muted small">
+              {r.rating.min_age === 0 ? "Everyone" : `${r.rating.min_age}+`}
+              {r.rating.content_labels.length > 0 && ` · ${r.rating.content_labels.map((l) => CONTENT_LABEL[l]).join(", ")}`}
+            </span>
+          )}
+          {r.source !== "maker" && (
+            <span className="muted small">{r.source === "slop_build" ? "from Slop Build" : "picked up from GitHub"}</span>
+          )}
+        </div>
+        <span className="muted small">{formatDate(r.created_at)}</span>
+      </div>
+      {/* A ready one's Publish panel, and a held one's hold, say what it is. */}
+      {r.status !== "awaiting_review" && (r.status !== "ready" || newerOut(r, releases.data ?? [])) && (
+        <p className="muted small">
+          {/* An approved address that isn't the one Play opens any more says so (the server knows). */}
+          {browser && r.status === "approved" && r.plays_now === false && r.progress ? r.progress.summary : status(r).help}
+        </p>
+      )}
+      {/* On hold, what holds it says the reason (ReleaseHold): not twice. */}
+      {r.status_reason && r.status !== "awaiting_review" && <p className="notice">{r.status_reason}</p>}
+      {r.status === "ready" &&
+        (() => {
+          const newer = newerOut(r, releases.data ?? []);
+          return newer ? (
+            <p className="notice small">Version {newer.version} is newer and already published, so this one can't be published.</p>
+          ) : (
+            <PublishPanel
+              slug={slug}
+              release={r}
+              browser={browser}
+              comingSoon={comingSoon}
+              draft={app.data?.status === "draft"}
+              playsNow={playsNow}
+              heldAt={heldAt}
+              picturesPending={Boolean(media.data?.pending)}
+              scanning={server.data?.scanning}
+              onPublished={onPublished}
+              onRefused={changed}
+            />
+          );
+        })()}
+      {r.status === "awaiting_review" && (
+        <>
+          <ReleaseHold slug={slug} release={r} scanning={server.data?.scanning} onChanged={changed} />
+          <HeldPublish version={r.version} />
+        </>
+      )}
+      {(r.status === "failed" || r.status === "rejected") && (
+        <>
+          <p className="small">
+            <Link to={`/publish/${slug}/fixes`}>See what to fix</Link>, ready to copy for your AI.
+          </p>
+          <AskAboutFailed slug={slug} release={r} scanning={server.data?.scanning} onChanged={changed} />
+        </>
+      )}
+      {/* A failed release's only hold is a question; a turned-down one's past hold folds away until its maker asks. */}
+      {r.hold && r.hold.status !== "open" && r.status !== "failed" && !(r.status === "rejected" && r.hold.kinds.includes("question")) && (
+        <PastHold slug={slug} release={r} summary="What held it, and the conversation with SLAPorSLOP staff" />
+      )}
+      {r.notes && <div className="release-notes doc" dangerouslySetInnerHTML={{ __html: renderMarkdown(r.notes) }} />}
+      <details className="explain release-details">
+        <summary className="small">{r.play_address ? "Address and checks" : "Files and checks"}</summary>
+        <dl className="kv">
+          {r.play_address && (
+            <>
+              <dt>Play address</dt>
+              <dd>
+                <ExternalLink href={r.play_address}>{r.play_address}</ExternalLink>
+              </dd>
+            </>
+          )}
+          <dt>Commit</dt>
+          <dd>
+            <code>{r.commit_sha.slice(0, 12)}</code>{" "}
+            {r.commit_verified ? (
+              <span className="muted">found in your repo</span>
+            ) : (
+              <span className="muted">not found in your repository</span>
+            )}
+          </dd>
+          {r.files.map((f) => (
+            <FileDetail key={f.platform} file={f} />
+          ))}
+        </dl>
+        {r.play_address && <AddressCheckList checks={r.address_checks} status={r.status} audience="maker" />}
+        <SourceCheckList checks={r.source_checks} audience="maker" />
+        <RepoScanList
+          scan={r.repo_scan}
+          advisories={r.advisories}
+          audience="maker"
+          browser={browser}
+          server={app.data ? isDedicatedServer(app.data) : undefined}
+        />
+      </details>
+    </li>
+  );
+
   return (
-    <MakerFrame app={app.data} tab="releases" fixesKey={fixesKey} onStageMoved={app.reload}>
+    <MakerFrame app={app.data} tab="releases" fixesKey={fixesKey} onStageMoved={moved}>
+      {releases.data && server.data && (
+        <PublishProgress app={app.data} releases={releases.data} server={server.data} onListed={moved} />
+      )}
+      {published && (
+        <p className="notice" role="status">
+          Version {published} is published.{" "}
+          {app.data.status === "draft"
+            ? browser
+              ? "Players can play it once you put the game in the store."
+              : "Players can get it once you put the app in the store."
+            : browser
+              ? "Play opens its address."
+              : "Players get it as an update."}
+        </p>
+      )}
+      {releases.error && <ErrorState error={releases.error} onRetry={releases.reload} />}
       <div className="maker-cols">
         <div className="maker-main">
-          {browser ? (
-            <p className="muted">
-              Your game runs on your own website. Here a release is its play address:
-              where Play sends players. SLAPorSLOP checks it (https, a public site, the
-              bad-link lists, and that the page loads), and checks it again whenever it
-              changes. Once it passes, you publish it and Play opens it. SLAPorSLOP doesn't
-              host, build or scan your site.
-            </p>
-          ) : (
-            <p className="muted">
-              A release is one version of your app: a GitHub release with your builds
-              attached. SLAPorSLOP downloads each file once to record its size and SHA-256,
-              and checks it. Once it passes, you publish it: SLAPorSLOP signs it, and
-              players' apps download from your release page and refuse any file that
-              doesn't match.
-            </p>
-          )}
-          <div id="new-release" tabIndex={-1}>
-
-          {app.data.platforms.length === 0 ? (
-            <section className="panel panel-pad">
-              <h2>Submit a release</h2>
-              <p className="notice">
-                First choose what your app runs on (Windows, Linux or both, or In the
-                browser) on its store page. <Link to={`/publish/${slug}`}>Edit store page</Link>
-              </p>
-            </section>
-          ) : browser ? (
-            releases.data ? (
-              <PlayAddressForm
-                slug={slug}
-                current={app.data.play_address}
-                // Starts from where Play goes, else the newest address sent.
-                start={first?.address ?? app.data.play_address ?? releases.data.find((r) => r.play_address)?.play_address ?? ""}
-                versions={releases.data.map((r) => r.version)}
-                rating={{ min_age: app.data.min_age, content_labels: app.data.content_labels }}
-                isGithub={isGithub}
-                first={first}
-                onSubmitted={onSubmitted}
-              />
+          {underWay && <ul className="release-list">{row(underWay)}</ul>}
+          <div id="new-release" tabIndex={-1} className="maker-main">
+            {app.data.platforms.length === 0 ? (
+              <section className="panel panel-pad">
+                <h2>Send a release</h2>
+                <p className="notice">
+                  First choose what it runs on, on its <Link to={`/publish/${slug}#runs-on`}>store page</Link>.
+                </p>
+              </section>
+            ) : browser ? (
+              releases.data ? (
+                <PlayAddressForm
+                  slug={slug}
+                  current={app.data.play_address}
+                  // Starts from where Play goes, else the newest address sent.
+                  start={first?.address ?? app.data.play_address ?? releases.data.find((r) => r.play_address)?.play_address ?? ""}
+                  versions={releases.data.map((r) => r.version)}
+                  rating={{ min_age: app.data.min_age, content_labels: app.data.content_labels }}
+                  isGithub={isGithub}
+                  first={first}
+                  onSubmitted={onSubmitted}
+                />
+              ) : (
+                <Loading />
+              )
+            ) : isGithub ? (
+              <>
+                <ReleasePicker
+                  slug={slug}
+                  platforms={fileBuilds(app.data.platforms)}
+                  rating={{ min_age: app.data.min_age, content_labels: app.data.content_labels }}
+                  lastRuntimes={lastRuntimes}
+                  onSubmitted={onSubmitted}
+                />
+                <details className="explain">
+                  <summary>Enter a release by hand</summary>
+                  <ReleaseForm
+                    repoUrl={app.data.repo_url}
+                    slug={slug}
+                    platforms={fileBuilds(app.data.platforms)}
+                    rating={{ min_age: app.data.min_age, content_labels: app.data.content_labels }}
+                    lastRuntimes={lastRuntimes}
+                    onSubmitted={onSubmitted}
+                  />
+                </details>
+              </>
             ) : (
-              <Loading />
-            )
-          ) : isGithub ? (
-            <ReleasePicker
-              slug={slug}
-              platforms={fileBuilds(app.data.platforms)}
-              rating={{ min_age: app.data.min_age, content_labels: app.data.content_labels }}
-              lastRuntimes={lastRuntimes}
-              onSubmitted={onSubmitted}
-            />
-          ) : (
-            <ReleaseForm
-              repoUrl={app.data.repo_url}
-              slug={slug}
-              platforms={fileBuilds(app.data.platforms)}
-              rating={{ min_age: app.data.min_age, content_labels: app.data.content_labels }}
-              lastRuntimes={lastRuntimes}
-              onSubmitted={onSubmitted}
-            />
-          )}
-          </div>
-
-          {isGithub && !browser && app.data.platforms.length > 0 && (
-            <details className="panel panel-pad help">
-              <summary>
-                <b>Enter a release by hand</b>{" "}
-                <span className="muted">— if picking doesn't fit</span>
-              </summary>
               <ReleaseForm
                 repoUrl={app.data.repo_url}
                 slug={slug}
@@ -453,154 +561,19 @@ export function Releases() {
                 lastRuntimes={lastRuntimes}
                 onSubmitted={onSubmitted}
               />
-            </details>
-          )}
+            )}
+          </div>
 
-          {Boolean(releases.data?.length) && (
-            <p className="muted small">
-              What SLAPorSLOP's checks found to fix, ready to copy for your AI: <Link to={`/publish/${slug}/fixes`}>To fix</Link>.
-            </p>
+          {(past.length > 0 || releases.data?.length === 0) && (
+            <h2 className="section-title">{underWay ? "Earlier releases" : "Your releases"}</h2>
           )}
-
-          <h2 className="section-title">History</h2>
-          {published && (
-            <p className="notice" role="status">
-              Version {published} is published.{" "}
-              {app.data.status === "draft"
-                ? browser
-                  ? "Players can play it once you put the game in the store."
-                  : "Players can get it once you put the app in the store."
-                : browser
-                  ? "Play opens its address."
-                  : "Players get it as an update."}
-            </p>
-          )}
-          {releases.error && (
-            <ErrorState error={releases.error} onRetry={releases.reload} />
-          )}
-          {releases.data?.length === 0 && (
-            <div className="empty-state">No releases yet.</div>
-          )}
-          <ul className="release-list">
-            {releases.data?.map((r) => (
-              <li key={r.id} id={`release-${r.id}`} className="panel panel-pad">
-                <div className="title-row spread">
-                  <div className="title-row">
-                    <b>{r.version}</b>
-                    {r.rating && (
-                      <span className="muted small">
-                        {r.rating.min_age === 0 ? "Everyone" : `${r.rating.min_age}+`}
-                        {r.rating.content_labels.length > 0 &&
-                          ` · ${r.rating.content_labels.map((l) => CONTENT_LABEL[l]).join(", ")}`}
-                      </span>
-                    )}
-                    <span className={`badge ${status(r).badge}`}>{status(r).label}</span>
-                    {r.source !== "maker" && (
-                      <span className="muted small">
-                        {r.source === "slop_build"
-                          ? "from Slop Build"
-                          : "picked up from GitHub"}
-                      </span>
-                    )}
-                  </div>
-                  <span className="muted small">{formatDate(r.created_at)}</span>
-                </div>
-                <p className="muted small">
-                  {/* An approved address that isn't the one Play opens any more says so (the server knows). */}
-                  {browser && r.status === "approved" && r.plays_now === false && r.progress
-                    ? r.progress.summary
-                    : status(r).help}
-                </p>
-                {/* On hold, what holds it says the reason (ReleaseHold): not twice. */}
-                {r.status_reason && r.status !== "awaiting_review" && <p className="notice">{r.status_reason}</p>}
-                {r.status === "ready" &&
-                  (() => {
-                    const newer = newerOut(r, releases.data ?? []);
-                    return newer ? (
-                      <p className="notice small">Version {newer.version} is newer and already published, so this one can't be published.</p>
-                    ) : (
-                      <PublishPanel
-                        slug={slug}
-                        release={r}
-                        browser={browser}
-                        comingSoon={comingSoon}
-                        draft={app.data?.status === "draft"}
-                        playsNow={playsNow}
-                        heldAt={heldAt}
-                        picturesPending={Boolean(media.data?.pending)}
-                        scanning={server.data?.scanning}
-                        onPublished={onPublished}
-                        onRefused={changed}
-                      />
-                    );
-                  })()}
-                {r.status === "awaiting_review" && (
-                  <>
-                    <ReleaseHold slug={slug} release={r} scanning={server.data?.scanning} onChanged={changed} />
-                    <HeldPublish version={r.version} />
-                  </>
-                )}
-                {(r.status === "failed" || r.status === "rejected") && (
-                  <AskAboutFailed slug={slug} release={r} scanning={server.data?.scanning} onChanged={changed} />
-                )}
-                {/* A failed release's only hold is a question; a turned-down one's past hold folds away until its maker asks. */}
-                {r.hold && r.hold.status !== "open" && r.status !== "failed" && !(r.status === "rejected" && r.hold.kinds.includes("question")) && (
-                  <PastHold slug={slug} release={r} summary="What held it, and the conversation with SLAPorSLOP staff" />
-                )}
-                {r.notes && (
-                  <div className="release-notes doc" dangerouslySetInnerHTML={{ __html: renderMarkdown(r.notes) }} />
-                )}
-                <dl className="kv">
-                  {r.play_address && (
-                    <>
-                      <dt>Play address</dt>
-                      <dd>
-                        <ExternalLink href={r.play_address}>{r.play_address}</ExternalLink>
-                      </dd>
-                    </>
-                  )}
-                  <dt>Commit</dt>
-                  <dd>
-                    <code>{r.commit_sha.slice(0, 12)}</code>{" "}
-                    {r.commit_verified ? (
-                      <span className="muted">found in your repo</span>
-                    ) : (
-                      <span className="muted">not found in your repository</span>
-                    )}
-                  </dd>
-                  {r.files.map((f) => (
-                    <FileDetail key={f.platform} file={f} />
-                  ))}
-                </dl>
-                {r.play_address && <AddressCheckList checks={r.address_checks} status={r.status} audience="maker" />}
-                <SourceCheckList checks={r.source_checks} audience="maker" />
-                <RepoScanList
-                  scan={r.repo_scan}
-                  advisories={r.advisories}
-                  audience="maker"
-                  browser={browser}
-                  server={isDedicatedServer(app.data)}
-                />
-              </li>
-            ))}
-          </ul>
+          {releases.data?.length === 0 && <div className="empty-state">No releases yet.</div>}
+          {past.length > 0 && <ul className="release-list">{past.map(row)}</ul>}
         </div>
         <div className="maker-side">
-          {releases.data && server.data && (
-            <PublishProgress
-              app={app.data}
-              releases={releases.data}
-              server={server.data}
-              onListed={app.reload}
-            />
-          )}
+          {overview.data &&
+            (browser ? <WherePlayGoes overview={overview.data} /> : <ReleaseChoice slug={slug} overview={overview.data} onChanged={changed} />)}
           <UpdatesPanel key={settingsNonce} slug={slug} browser={browser} />
-          {/* Slop Build makes downloads, and nothing of a browser game is signed. */}
-          {!browser && (
-            <p className="panel panel-pad small">
-              Build automatically with Slop Build, add Slop Check, or sign builds yourself: <Link to={`/publish/${slug}/builds`}>Builds</Link>.
-            </p>
-          )}
         </div>
       </div>
     </MakerFrame>
@@ -773,7 +746,7 @@ function PlayAddressForm({
       )}
       {done && (
         <p className="notice" role="status">
-          Version {done} sent. SLAPorSLOP is checking the address; once it passes, publish it below and Play opens it.
+          Version {done} sent. SLAPorSLOP is checking the address; once it passes, publish it above and Play opens it.
         </p>
       )}
       <label>
@@ -787,7 +760,7 @@ function PlayAddressForm({
           onChange={(e) => setAddress(e.target.value)}
         />
         <span className="hint">
-          Where Play sends players: https, on a site of yours. SLAPorSLOP checks every new address before you can publish it.
+          Where Play sends players: https, on a site of yours. SLAPorSLOP checks it, then you publish it.
         </span>
         {fieldError("play_address")}
       </label>
@@ -799,7 +772,7 @@ function PlayAddressForm({
           {fieldError("version")}
         </label>
         <label>
-          Commit{isGithub && <span className="muted"> (optional)</span>}
+          <span>Commit{isGithub && <span className="muted"> (optional)</span>}</span>
           <input
             value={commit}
             placeholder="Full 40-character SHA"
@@ -913,8 +886,8 @@ function ReleaseForm({
       <h2>New release</h2>
       {done && (
         <p className="notice" role="status">
-          Submitted. SLAPorSLOP is checking the files; you'll see how it goes
-          below, and publish it there once it passes.
+          Submitted. SLAPorSLOP is checking the files; publish it above once it
+          passes.
         </p>
       )}
       <div className="row-2">
@@ -1147,11 +1120,9 @@ function ReleasePicker({
   return (
     <form className="panel panel-pad form" onSubmit={(e) => void submit(e)}>
       {picker.prompt}
-      <h2>Submit a release</h2>
+      <h2>Send a release</h2>
       <p className="muted small">
-        Make a release on GitHub with your builds attached, then pick it here.
-        SLAPorSLOP reads the version from its tag and the commit from GitHub. Each
-        release needs:{" "}
+        Pick a GitHub release with your builds attached:{" "}
         {platforms
           .map((p) => `${PLATFORM_LABEL[p]} (${BUILD[p].describe})`)
           .join(", ")}
@@ -1159,8 +1130,7 @@ function ReleasePicker({
       </p>
       {done && (
         <p className="notice" role="status">
-          Version {done} sent. SLAPorSLOP is checking the files; follow it in the
-          progress above.
+          Version {done} sent. SLAPorSLOP is checking the files; follow it above.
         </p>
       )}
       {list.loading && !list.data && (
@@ -1336,7 +1306,7 @@ export function UpdatesPanel({ slug, browser = false, onChanged }: { slug: strin
 
   return (
     <section className="panel panel-pad form updates-panel">
-      <h2>Updates</h2>
+      <h2>Automatic pickup</h2>
       <label className="check">
         <input
           type="checkbox"
@@ -1346,11 +1316,8 @@ export function UpdatesPanel({ slug, browser = false, onChanged }: { slug: strin
         <span>
           <b>Pick up new GitHub releases</b>
           <span className="muted small" style={{ display: "block" }}>
-            When you publish a new release on GitHub (not a draft or
-            pre-release), SLAPorSLOP sends it for you, usually within 10 minutes
-            (longer for apps that haven't updated in a while). It expects the
-            same files as last time, with the new version in their names. Once
-            it passes the checks, you publish it here.
+            Each new release on GitHub is sent here for you, usually within 10
+            minutes. Name its files like last time's. You still publish it.
           </span>
         </span>
       </label>
@@ -1368,15 +1335,13 @@ export function UpdatesPanel({ slug, browser = false, onChanged }: { slug: strin
           {s.github_app.installed ? (
             <>
               <span className="badge official">GITHUB APP INSTALLED</span>{" "}
-              GitHub tells SLAPorSLOP the moment you publish a release, so it's picked
-              up within a minute.
+              Picked up within a minute.
             </>
           ) : (
             <>
-              <b>Faster pickup:</b> install SLAPorSLOP's GitHub App on this repository
-              and GitHub tells SLAPorSLOP the moment you publish a release, instead of
-              SLAPorSLOP checking every so often. It reads your releases and code,
-              and never changes them.{" "}
+              <b>Faster pickup:</b> with SLAPorSLOP's GitHub App, releases arrive
+              within a minute. It reads your releases and code, and never changes
+              them.{" "}
               <ExternalLink href={s.github_app.install_url}>
                 Install on GitHub
               </ExternalLink>
@@ -1411,10 +1376,10 @@ export function publishWords({
   draft: boolean;
   heldAt?: string;
 }): { what: string; effect?: string } {
-  const notInStore = `Publishing doesn't put the ${browser ? "game" : "app"} in the store: Put it in the store, on its Manage page, does.`;
+  const notInStore = `Publishing doesn't put the ${browser ? "game" : "app"} in the store: you do that next.`;
   const toBeta = browser
-    ? "Play opens nothing on a Coming soon page: moving the game to Beta (Move to Beta, at the top of this page) is what lets players play it."
-    : "Nobody can download a Coming soon page's builds: moving the page to Beta (Move to Beta, at the top of this page) is what lets players get it.";
+    ? "Players can play it once you move the game to Beta, at the top of this page."
+    : "Players can get it once you move the page to Beta, at the top of this page.";
   const ends = heldAt ? ` The hold at ${heldAt} ends.` : "";
   if (browser) {
     if (draft) {
@@ -1599,7 +1564,7 @@ export function PublishPanel({
             {effect ?? (
               <>
                 Players get it straight away{heldAt ? `, and the hold at ${heldAt} ends` : ""}. To roll back later, hold players at
-                an earlier version on <Link to={`/publish/${slug}/manage`}>Manage</Link>, or publish a newer one.
+                an earlier version under What players get, or publish a newer one.
               </>
             )}
           </p>

@@ -9,6 +9,7 @@ import { Link } from "react-router";
 import { api, ApiError, type UpstreamOffer } from "../api";
 import { formatDate } from "../format";
 import { useLoad } from "../hooks";
+import { Fold } from "./Fold";
 import { ErrorState, ExternalLink } from "./ui";
 
 const STATUS: Record<UpstreamOffer["status"], string> = {
@@ -34,17 +35,14 @@ export function OffersPanel({ slug, originalSlug }: { slug: string; originalSlug
   const received = offers.data?.filter((o) => o.direction === "received") ?? [];
   const sent = offers.data?.filter((o) => o.direction === "sent") ?? [];
   if (!isBranch && received.length === 0) return null;
+  const waiting = received.filter((o) => o.status === "open").length;
   return (
-    <section className="panel panel-pad" id="offers" aria-labelledby="offers-title">
-      <h2 id="offers-title">
-        {isBranch ? (
-          <>
-            Fixes for the original (<Link to={`/app/${originalSlug}`}>{originalSlug}</Link>)
-          </>
-        ) : (
-          "Fixes offered to you"
-        )}
-      </h2>
+    <Fold
+      id="offers"
+      title={isBranch ? "Fixes for the original" : "Fixes offered to you"}
+      state={waiting > 0 ? `${waiting} waiting for you` : isBranch ? originalSlug : undefined}
+      open={waiting > 0}
+    >
       {offers.error && <ErrorState error={offers.error} onRetry={offers.reload} />}
       {error && (
         <p className="form-error" role="alert">
@@ -61,8 +59,8 @@ export function OffersPanel({ slug, originalSlug }: { slug: string; originalSlug
       {isBranch && (
         <>
           <p className="muted small">
-            Made something the original would want? Open a pull request with your changes on its repository, then offer
-            it here: its maker is told, and can accept or decline.
+            Made something <Link to={`/app/${originalSlug}`}>the original</Link> would want? Open a pull request on its
+            repository, then offer it here: its maker accepts or declines.
           </p>
           <OfferForm slug={slug} run={run} />
           {sent.length > 0 && (
@@ -84,7 +82,7 @@ export function OffersPanel({ slug, originalSlug }: { slug: string; originalSlug
           )}
         </>
       )}
-    </section>
+    </Fold>
   );
 }
 

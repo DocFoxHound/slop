@@ -3,7 +3,7 @@
 // host (with a read-only token), manages the token, asks to make it public, moves the repository,
 // shares it with friends, a profile link and a team, and triages the bug reports players send.
 // Pat and Cleo play it while it's shared with them; at the end it's shared with nobody again.
-import { expect, ids, server, signIn, test } from "./fixtures";
+import { expect, ids, openFold, server, signIn, test } from "./fixtures";
 import { answer, apiError, call, fakeRepo, publish, readNotices, submitRelease, uniq } from "./publishing-helpers";
 
 test.describe.configure({ mode: "serial" });
@@ -14,7 +14,8 @@ const title = `Secret Den ${slug.slice(-4)}`;
 // (the host's API), and whether the source is public (Git's discovery request).
 const readable = `${server.url}/bo/${slug}`;
 const fake = fakeRepo("bo", slug);
-const manage = `/publish/${slug}/manage`;
+const settings = `/publish/${slug}/settings`;
+const players = `/publish/${slug}/players`;
 
 test.afterAll(async () => {
   for (const who of ["maker2", "player", "client"] as const) await readNotices(who, slug);
@@ -42,10 +43,10 @@ test("Bo makes a Private app from a private repository elsewhere, with a token",
   expect(JSON.stringify(await call("maker2", "GET", `/v1/apps?q=${encodeURIComponent(title)}`))).not.toContain(slug);
 });
 
-test("the repository token on Manage: replace, refuse, remove, save", async ({ page }) => {
+test("the repository token in Settings: replace, refuse, remove, save", async ({ page }) => {
   await signIn(page, "maker2");
-  await page.goto(manage);
-  const panel = page.locator("section").filter({ has: page.getByRole("heading", { name: "Private repository access" }) });
+  await page.goto(settings);
+  const panel = await openFold(page, "Private repository access");
   await expect(panel).toContainText(/A Gitea, Forgejo or Codeberg token is saved \(since .*\)\. Replace it before it expires\./);
   const field = panel.getByLabel("Read-only token");
   await expect(panel.getByRole("button", { name: "Replace token" })).toBeDisabled();
@@ -74,6 +75,7 @@ test("the repository token on Manage: replace, refuse, remove, save", async ({ p
   // A server with no key for tokens says so; a GitHub repository uses the GitHub App instead.
   await answer(page, `/v1/apps/${slug}/repo-token`, { saved: false, kind: null, saved_at: null, last_used_at: null, available: false, github: false });
   await page.reload();
+  await openFold(page, "Private repository access");
   await expect(panel.getByText("This server can't keep repository tokens yet.")).toBeVisible();
   await page.unroute(`**/v1/apps/${slug}/repo-token`);
   await answer(page, `/v1/apps/${slug}/repo-token`, { saved: false, kind: null, saved_at: null, last_used_at: null, available: true, github: true });
@@ -84,31 +86,32 @@ test("the repository token on Manage: replace, refuse, remove, save", async ({ p
 
 test("asking to make it public, and keeping it private after all", async ({ page }) => {
   await signIn(page, "maker2");
-  await page.goto(manage);
+  await page.goto(settings);
   const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "Make it public" }) });
   // Private apps have no donations, ratings or history (nothing is counted for one).
   await expect(section.getByRole("button", { name: "Ask to make it public" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Ratings" })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "History", exact: true })).toHaveCount(0);
   await section.getByRole("button", { name: "Ask to make it public" }).click();
-  await expect(section.getByText(/^Waiting for SLAPorSLOP staff\./)).toBeVisible();
+  await expect(section.getByText(/^Waiting for SLAPorSLOP staff, who check/)).toBeVisible();
   await section.getByRole("button", { name: "Keep it private" }).click();
   await expect(section.getByRole("button", { name: "Ask to make it public" })).toBeVisible();
+  await page.goto(players);
+  await expect(page.getByRole("region", { name: "Bug reports" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ratings" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "History", exact: true })).toHaveCount(0);
 });
 
 test("nobody has it yet, so the repository moves straight away; then it can't go public", async ({ page }) => {
   await signIn(page, "maker2");
-  await page.goto(manage);
-  const repo = page.locator("section").filter({ has: page.getByRole("heading", { name: "Repository", exact: true }) });
-  await expect(repo.getByText(/No one has this app yet, so you can change the repository/)).toBeVisible();
-  await expect(repo.getByRole("link", { name: "store page" })).toHaveAttribute("href", `/publish/${slug}`);
+  await page.goto(settings);
+  const repo = await openFold(page, "Repository");
+  await expect(repo.getByText("No one has this app yet, so it moves straight away.")).toBeVisible();
   // No reason needed when nobody has it.
   await expect(repo.getByRole("textbox", { name: /Why/ })).toHaveCount(0);
   await repo.getByRole("textbox", { name: "Move to" }).fill(fake);
   await repo.getByRole("button", { name: "Move", exact: true }).click();
   await expect(repo.getByText(/^Done\./)).toBeVisible();
   await expect(repo.getByRole("link", { name: fake })).toBeVisible();
-  await expect(page.locator("ul.release-list > li").filter({ hasText: `Move to ${fake}` })).toContainText("DONE");
+  await expect((await openFold(page, "Changes you made")).getByRole("listitem").filter({ hasText: `Move to ${fake}` })).toContainText("DONE");
 
   // Its source can't be read without signing in now.
   const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "Make it public" }) });
@@ -203,11 +206,11 @@ test("players it's shared with, once they've played it, report bugs; others say 
   await meToo.click();
   await expect(theirs).toContainText("2 players");
 
-  // The maker is pointed to Manage instead of a form.
+  // The maker is pointed to Players instead of a form.
   const bo = await browser.newPage();
   await signIn(bo, "maker2");
   await bo.goto(`/app/${slug}`);
-  await expect(bo.locator("#bug-reports").getByRole("link", { name: "Manage page" })).toHaveAttribute("href", `${manage}#bug-reports`);
+  await expect(bo.locator("#bug-reports").getByRole("link", { name: "Players tab" })).toHaveAttribute("href", `${players}#bug-reports`);
   await expect(bo.locator("#bug-reports").getByRole("button", { name: "Report a bug" })).toHaveCount(0);
 });
 
@@ -242,9 +245,9 @@ test("after a crash, the report starts with the game's last output, which the pl
 test("the maker triages: fixed with a note the player sees, duplicates, open again", async ({ browser }) => {
   const bo = await browser.newPage();
   await signIn(bo, "maker2");
-  await bo.goto(manage);
+  await bo.goto(players);
   const bugs = bo.getByRole("region", { name: "Bug reports" });
-  await expect(bugs.getByText("You've turned bug reports off on the store page.")).toHaveCount(0);
+  await expect(bugs.getByText(/turned bug reports off/)).toHaveCount(0);
   const door = bugs.getByRole("listitem").filter({ hasText: "The den door won't open" });
   await expect(door).toContainText("Pat Player");
   await expect(door).toContainText("1 more with it");
@@ -259,7 +262,7 @@ test("the maker triages: fixed with a note the player sees, duplicates, open aga
   await expect(door).toHaveCount(0);
   await crash.getByRole("button", { name: "Mark duplicate" }).click();
   await expect(crash).toHaveCount(0);
-  await expect(bugs.getByText("None.")).toBeVisible();
+  await expect(bugs.getByText(/^None/)).toBeVisible();
   await bugs.getByLabel("Show").selectOption("duplicate");
   await expect(crash).toContainText("DUPLICATE");
   await bugs.getByLabel("Show").selectOption("fixed");

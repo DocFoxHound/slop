@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Results on GitHub, on Manage: the maker's switch for SLAPorSLOP's result as a commit status on
+// Results on GitHub, in Settings: the maker's switch for SLAPorSLOP's result as a commit status on
 // each release's GitHub commit (crates/slop-api/src/commit_status.rs; DESIGN §8). The panel shows
 // only where the server offers it for this app (the Manage answer's `commit_status`). It says what
 // was posted last, and when something on GitHub stops it, exactly what to do there, with Check
@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { api, ApiError, type CommitStatus } from "../api";
 import { formatDateTime } from "../format";
+import { Explain, Fold } from "./Fold";
 import { ExternalLink } from "./ui";
 
 /** Shown before the maker switches it on: what is posted, and that anyone can see it. */
@@ -109,7 +110,7 @@ export function CommitStatusPanel({ slug, status, onChanged }: { slug: string; s
   const line = commitStatusLine(c);
   const problem = commitStatusProblem(c);
   const locked = !c.on && !c.installed;
-  const section = useRef<HTMLElement>(null);
+  const section = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLInputElement>(null);
   const install = useRef<HTMLParagraphElement>(null);
   const wasLocked = useRef(locked);
@@ -159,13 +160,8 @@ export function CommitStatusPanel({ slug, status, onChanged }: { slug: string; s
   };
 
   return (
-    <section
-      ref={section}
-      className="panel panel-pad form commit-status-panel"
-      aria-labelledby="commit-status-title"
-      aria-busy={busy}
-    >
-      <h2 id="commit-status-title">Results on GitHub</h2>
+    <Fold id="commit-status" title="Results on GitHub" state={problem ? "Needs attention" : c.on ? "On" : "Off"} open={Boolean(problem)} busy={busy}>
+    <div ref={section} className="form commit-status-panel">
       <label className="check">
         <input
           ref={box}
@@ -178,10 +174,13 @@ export function CommitStatusPanel({ slug, status, onChanged }: { slug: string; s
         <span>
           <b>Show SLAPorSLOP's result on each commit</b>
           <span className="muted small" style={{ display: "block" }}>
-            {HINT}
+            Anyone who can see the commit on GitHub sees it, also when a release isn't approved or is withdrawn. It never says why.
           </span>
         </span>
       </label>
+      <Explain summary="What's posted, and when it stops">
+        <p>{HINT}</p>
+      </Explain>
       {/* Always there, so what switching or Check again leads to is announced when it changes. */}
       <div className="commit-status-live" role="status">
         {locked && (
@@ -216,6 +215,7 @@ export function CommitStatusPanel({ slug, status, onChanged }: { slug: string; s
           {error}
         </p>
       )}
-    </section>
+    </div>
+    </Fold>
   );
 }

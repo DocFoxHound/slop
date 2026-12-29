@@ -68,7 +68,7 @@ pub async fn check_app(state: &AppState, app_id: Uuid, repo_url: &str, public: b
             Some(false) => {
                 return Access::Lost(
                     "SLAPorSLOP's token can't read the repository any more: it was revoked or expired, \
-                     or the repository moved. Save a new one on the Manage page"
+                     or the repository moved. Save a new one under Settings, on the app's pages"
                         .into(),
                 );
             }
@@ -197,7 +197,7 @@ pub async fn apply(state: &AppState, app_id: Uuid, access: Access) -> anyhow::Re
                          {title} takes no new releases; {}. \
                          If nothing changes within 14 days, it leaves the store (or stops being \
                          shared, for a private app). Restore access and SLAPorSLOP picks it up at the \
-                         next daily check, or press Check now on the app's Manage page.",
+                         next daily check, or press Check now on the app's Overview.",
                         if browser {
                             "Play keeps opening its address until then"
                         } else {

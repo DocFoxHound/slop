@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The rating badge, on Manage (crates/slop-api/src/share.rs): a picture with the app's rating as it
+// The rating badge, in Settings (crates/slop-api/src/share.rs): a picture with the app's rating as it
 // is now, for the maker's GitHub page or website, linking to the store page. Not for a private app
 // or a dedicated server: neither has a rating.
 
 import { isDesktop } from "../platform";
 import { CopyLine, siteAddress } from "./CopyLine";
+import { Fold } from "./Fold";
 
 const ALT = "Rate me on SLAPorSLOP";
 
@@ -22,11 +23,9 @@ export function badgeCode(site: string, slug: string): { markdown: string; html:
 export function RatingBadgePanel({ slug, inStore }: { slug: string; inStore: boolean }) {
   const code = badgeCode(siteAddress(), slug);
   return (
-    <section className="panel panel-pad" aria-labelledby="rating-badge-title">
-      <h2 id="rating-badge-title">Rating badge</h2>
+    <Fold id="badge" title="Rating badge" state="For your README or website">
       <p className="muted small">
-        Put this on your GitHub page or website: it shows your rating as it is now, and opens your store page so players can
-        rate you. It shows a percentage from 5 votes.
+        Shows your rating as it is now, and opens your store page so players can rate you. It shows a percentage from 5 votes.
         {!inStore && " Until your app is in the store, it says so instead."}
       </p>
       {/* The desktop app's window only shows pictures from its own page. */}
@@ -43,6 +42,6 @@ export function RatingBadgePanel({ slug, inStore }: { slug: string; inStore: boo
         <b>For a website</b> (HTML)
       </p>
       <CopyLine text={code.html} label="Copy the badge for a website" />
-    </section>
+    </Fold>
   );
 }

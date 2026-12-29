@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, type NewAppLimit } from "../api";
 import { waitUntil } from "../components/NewAppLimit";
 import { formatDate } from "../format";
-import { GoPublic } from "./Manage";
+import { GoPublic } from "./AppSettings";
 
 afterEach(() => {
   cleanup();

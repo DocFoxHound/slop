@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// A maker's donations on the Manage page (web/src/components/DonationsManage.tsx): turning them
+// A maker's donations on the Store page tab (web/src/components/DonationsManage.tsx): turning them
 // on with Stripe, the settings, shutting the servers down, the totals and refunds. Vera (the
 // seeded creative) makes her own game for it; Remy donates to it.
 import type { Page, Route } from "@playwright/test";
@@ -33,7 +33,7 @@ test("turning donations on: the tax notice first, then the maker's Stripe accoun
   await page.goto(`/publish/${SLUG}/manage#donations`);
   const p = panel(page);
   await expect(p.getByRole("heading", { name: "Donations" })).toBeVisible();
-  await expect(p.getByText(/SLAPorSLOP takes a 5% platform fee/)).toBeVisible();
+  await expect(p.getByText(/you receive what donors chose, less SLAPorSLOP's 5% fee/)).toBeVisible();
   // Vera said she's 18 when she joined People, so she isn't asked again.
   await expect(p.getByRole("checkbox", { name: "I'm 18 or older." })).toHaveCount(0);
   const enable = p.getByRole("button", { name: "Enable donations with Stripe" });
@@ -82,7 +82,7 @@ test("Stripe still checking, Stripe wanting more, a passkey, an adult tick, or p
   await p.getByRole("checkbox", { name: /donations may be taxable income for me/ }).check();
   await p.getByRole("checkbox", { name: "I'm 18 or older." }).check();
   await p.getByRole("button", { name: "Enable donations with Stripe" }).click();
-  expect(sent).toEqual({ tax_notice_ack: true, confirm_adult: true, return_to: `/publish/${SLUG}/manage#donations` });
+  expect(sent).toEqual({ tax_notice_ack: true, confirm_adult: true, return_to: `/publish/${SLUG}#donations` });
   await expect(p.getByRole("alert")).toHaveText("Stripe didn't answer: try again in a minute");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.unrouteAll();

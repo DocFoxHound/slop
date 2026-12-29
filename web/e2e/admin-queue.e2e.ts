@@ -296,7 +296,7 @@ test("pictures: looked at, turned down, approved; then the maker puts the app in
 
   // The other can't go in the store while its pictures wait: its maker is told why, right there.
   await maker.goto(`/publish/${app.slug}/manage`);
-  const list = maker.getByRole("region", { name: "Not in the store yet" });
+  const list = maker.getByRole("region", { name: "Publishing progress" });
   await list.getByRole("button", { name: "Put it in the store…" }).click();
   await list.getByRole("button", { name: "Yes, put it in the store" }).click();
   await expect(list.getByRole("alert")).toContainText("pictures");
@@ -330,15 +330,15 @@ test("Private going public: the maker asks, changes their mind, asks again; staf
   const panel = maker.locator("section").filter({ has: maker.getByRole("heading", { name: "Make it public" }) });
 
   // Its repository must be public first.
-  await maker.goto(`/publish/${unreadable.slug}/manage`);
+  await maker.goto(`/publish/${unreadable.slug}/settings`);
   await panel.getByRole("button", { name: "Ask to make it public" }).click();
   await expect(panel.getByRole("alert")).toHaveText(
     "make the repository public first: SLAPorSLOP can't read the repository: it was deleted, renamed, or SLAPorSLOP's access was removed",
   );
 
-  await maker.goto(`/publish/${app.slug}/manage`);
+  await maker.goto(`/publish/${app.slug}/settings`);
   await panel.getByRole("button", { name: "Ask to make it public" }).click();
-  await expect(panel.getByText(/Waiting for SLAPorSLOP staff\./)).toBeVisible();
+  await expect(panel.getByText(/^Waiting for SLAPorSLOP staff, who check/)).toBeVisible();
   await panel.getByRole("button", { name: "Keep it private" }).click();
   await expect(panel.getByRole("button", { name: "Ask to make it public" })).toBeVisible();
 

@@ -55,24 +55,24 @@ export function MediaEditor({ app }: { app: AppDetail }) {
   };
 
   return (
-    <section className="panel panel-pad form media-editor">
+    <section id="pictures" className="panel panel-pad form media-editor">
       <h2>Pictures &amp; videos</h2>
       <IconSlot app={app} overview={m} />
       <p className="muted small">
-        Your icon, thumbnail (the store tile), screenshots and videos come from your repository, not from uploads. Put
-        the pictures in a <code>.slop</code> folder and list them in <code>{m.manifest_path}</code>:
+        They come from your repository: a <code>.slop</code> folder, listed in <code>{m.manifest_path}</code>. Every new set is
+        reviewed before players see it.
       </p>
+      <details className="explain" open={!m.live && !m.pending}>
+      <summary className="small">How to add them</summary>
       <pre className="code-block">{EXAMPLE}</pre>
       <p className="muted small">
         Paths are inside <code>.slop/</code>. PNG, JPEG, WebP or GIF, up to 8 MB each; the icon is square (see above),
         the thumbnail is best at 920×430 (at least 460×215), screenshots at least 320×180. Up to 20 screenshots and
         videos. Videos are YouTube links; the <code>poster</code> is optional. See{" "}
-        <Link to="/publish/guide#pictures-and-videos">How to publish</Link>.
+        <Link to="/publish/guide#pictures-and-videos">Pictures and videos</Link>. SLAPorSLOP reads them again with each release;
+        changing the order below isn't reviewed.
       </p>
-      <p className="muted small">
-        Every new set of pictures is reviewed before it shows (and before the app first goes in the store). SLAPorSLOP also
-        reads them again with each release. Changing the order below isn't reviewed.
-      </p>
+      </details>
 
       {!m.supported && <p className="notice">Pictures from the repository only work for GitHub repositories so far.</p>}
 

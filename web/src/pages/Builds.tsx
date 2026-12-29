@@ -74,13 +74,9 @@ export function Builds() {
           </p>
         </section>
       ) : (
-        <div className="maker-cols">
-          <div className="maker-main">
-            <SlopBuildSetup setup={setup} />
-          </div>
-          <div className="maker-side">
-            <SigningHelp />
-          </div>
+        <div className="maker-main">
+          <SlopBuildSetup setup={setup} />
+          <SigningHelp />
         </div>
       )}
     </MakerFrame>
@@ -144,8 +140,8 @@ export function SlopBuildSetup({
       </ExternalLink>{" "}
       <span className="muted small">
         {existing
-          ? "Opens it on GitHub, where Run workflow builds your main branch straight away."
-          : "Once the file is in your repository: opens it on GitHub, where Run workflow builds your main branch straight away."}
+          ? "Opens it on GitHub: press Run workflow."
+          : "Once the file is there: opens it on GitHub, press Run workflow."}
       </span>
     </p>
   );
@@ -155,15 +151,12 @@ export function SlopBuildSetup({
         <h2 id="slop-build-title">{existing ? "Slop Build" : "Let Slop Build do it"}</h2>
         {existing ? (
           <p>
-            <b>Slop Build is set up:</b> <WorkflowLink file={existing} />. Its builds are signed, attached to a release and
-            sent here by themselves: follow them on the Releases tab.
+            <b>Slop Build is set up:</b> <WorkflowLink file={existing} />. Its builds arrive on the Releases tab by themselves.
           </p>
         ) : (
           <p>
-            Add one file to your repository and every push to your main branch, or every <code>v*</code> tag, builds your app
-            (Rust, Go, .NET, Godot, Unity, Python, Electron, Tauri, a website, or your own build command) for Windows and Linux
-            on GitHub Actions (a .zip, a .tar.gz and .deb/.rpm packages), signs it, attaches it to a release, and sends it
-            here. No keys or secrets to set up.
+            Add one file to your repository. From then on, every push to your main branch builds your app for Windows and Linux
+            on GitHub, signs it and sends it here. No keys or secrets to set up.
           </p>
         )}
         {setup.loading && !s && <p className="muted">Looking at your repository…</p>}
@@ -207,12 +200,6 @@ export function SlopBuildSetup({
                       Detected a <b>{PROJECT_LABEL[s.project_type]}</b> project.
                     </p>
                   )}
-                  <p className="muted small">
-                    <code>{s.file_path}</code>
-                  </p>
-                  <pre>
-                    <code>{s.workflow}</code>
-                  </pre>
                   {s.create_url && (
                     <p>
                       <ExternalLink href={s.create_url}>
@@ -222,6 +209,14 @@ export function SlopBuildSetup({
                     </p>
                   )}
                   {buildNow}
+                  <details open={!s.create_url}>
+                    <summary className="small">
+                      See the file: <code>{s.file_path}</code>
+                    </summary>
+                    <pre>
+                      <code>{s.workflow}</code>
+                    </pre>
+                  </details>
                 </>
               )
             )}
@@ -251,9 +246,8 @@ function SlopCheck({ setup: s }: { setup: SlopBuildSetupInfo }) {
         )}
       </summary>
       <p className="muted small">
-        Whenever you publish a release, Slop Check runs SLAPorSLOP's malware scan of every file, its source check and (for
-        Windows builds) Microsoft Defender on your repository's own GitHub Actions, so your release isn't waiting for
-        SLAPorSLOP's servers. Slop Build does all of this for you. <Link to="/publish/guide#slop-check">More about it</Link>.
+        Runs SLAPorSLOP's scan and (for Windows) Microsoft Defender on each release, on your own GitHub Actions. You don't need it
+        with Slop Build. <Link to="/publish/guide#slop-check">More about it</Link>.
       </p>
       {existing ? (
         <>

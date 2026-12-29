@@ -37,7 +37,7 @@ describe("CommitStatusPanel", () => {
     render(<CommitStatusPanel slug="pong" status={off} onChanged={changed} />);
     expect(box().checked).toBe(false);
     expect(box().disabled).toBe(false);
-    expect(screen.getByText(/Anyone who can see the commit on GitHub sees it, also when a release isn't approved or is withdrawn\. It never says why\./)).toBeTruthy();
+    expect(screen.getByText(/^Anyone who can see the commit on GitHub sees it, also when a release isn't approved or is withdrawn\. It never says why\./)).toBeTruthy();
     // The live region is there before anything is in it, so what switching leads to is announced.
     expect(within(panel()).getByRole("status").textContent).toBe("");
 

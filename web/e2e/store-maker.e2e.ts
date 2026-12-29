@@ -2,7 +2,7 @@
 // What makers do for their store pages: pictures from the repository (and staff approving or
 // turning them down), the browser demo panel, and registering a branch or mod of someone
 // else's app.
-import { expect, ids, signIn, test } from "./fixtures";
+import { expect, ids, openFold, signIn, test } from "./fixtures";
 import { draftApp, failApi, path, tryCall } from "./store-helpers";
 
 // Remy's drafts on GitHub (the test server reads their .slop/media.json): one whose pictures
@@ -114,7 +114,7 @@ test("pictures need a GitHub repository; a failed check says why", async ({ page
 test("the browser demo panel: hidden on this server, and hosting, checking, live and ended where it's on", async ({ page }) => {
   await signIn(page, "pendingCreative");
   // This server hosts no demos (no play address): no panel.
-  await page.goto(`/publish/${pond}/manage`);
+  await page.goto(`/publish/${pond}/settings`);
   await expect(page.getByRole("heading", { name: "Pictures Pond" }).first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "Browser demo" })).toHaveCount(0);
 
@@ -144,7 +144,8 @@ test("the browser demo panel: hidden on this server, and hosting, checking, live
   });
   await page.reload();
   const panel = page.locator("section").filter({ has: page.getByRole("heading", { name: "Browser demo" }) });
-  await expect(panel.getByText(/For its first 14 days, a new game can be played in the browser/)).toBeVisible();
+  await openFold(page, "Browser demo");
+  await expect(panel.getByText(/Let players try it from the store page for its first 14 days/)).toBeVisible();
   const address = panel.getByRole("textbox", { name: "The web build's address on your release page" });
   await address.fill("https://github.com/remy/pond/releases/download/v1.0.0/web.tar");
   await panel.getByRole("button", { name: "Host the demo" }).click();
@@ -158,7 +159,7 @@ test("the browser demo panel: hidden on this server, and hosting, checking, live
   // The scan turned it down: the maker reads why and can try another build.
   state = { ...state, demo: { status: "failed", detail: "index.html is missing from the zip.", scan_result: null, size_bytes: null, plays: 0, ends_at: ends } };
   await page.reload();
-  await expect(panel.getByText("FAILED")).toBeVisible();
+  await expect(panel.getByText("FAILED", { exact: true })).toBeVisible();
   await expect(panel.getByText("index.html is missing from the zip.")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Host the demo" })).toBeVisible();
 
@@ -169,12 +170,13 @@ test("the browser demo panel: hidden on this server, and hosting, checking, live
     play_url: "https://play.example.com/play/pictures-pond/",
   };
   await page.reload();
-  await expect(panel.getByText("LIVE")).toBeVisible();
+  await openFold(page, "Browser demo");
+  await expect(panel.getByText("LIVE", { exact: true })).toBeVisible();
   await expect(panel.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "https://play.example.com/play/pictures-pond/");
   await expect(panel.getByText(/42 plays · until /)).toBeVisible();
   await expect(panel.getByRole("button", { name: "Host the demo" })).toHaveCount(0);
   await panel.getByRole("button", { name: "End the demo now" }).click();
-  await expect(panel.getByText("LIVE")).toHaveCount(0);
+  await expect(panel.getByText("LIVE", { exact: true })).toHaveCount(0);
   expect(ended).toBe(true);
   await expect(panel.getByRole("button", { name: "Host the demo" })).toBeVisible();
 

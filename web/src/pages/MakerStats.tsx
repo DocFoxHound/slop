@@ -240,7 +240,7 @@ function StatsView({ stats }: { stats: Stats }) {
         removes it and adds it again on a later day counts again. First plays are each account's first time starting it from SLAPorSLOP
         (SLAPorSLOP doesn't count installs). Players at once come from Slop Pulse, for games that use it. The Slaps % is weighted by
         playtime and shows from 5 votes. Donations are what donors gave you before SLAPorSLOP's fee, refunds included; each app's
-        Manage page has more.
+        Players tab has more.
       </p>
     </>
   );

@@ -101,11 +101,10 @@ describe("To fix", () => {
     expect(screen.getByRole("link", { name: "To fix, 1 must be fixed, 1 should be fixed" }).getAttribute("aria-current")).toBe("page");
     expect(load).toHaveBeenCalledTimes(1);
 
-    // False-positive disclaimer is shown right beside the findings and in How it works.
+    // False-positive disclaimer is shown right beside the findings.
     const note = within(panel).getByRole("note");
     expect(note.textContent).toContain("false positives");
     expect(within(note).getByRole("link", { name: "Releases page" }).getAttribute("href")).toBe("/publish/harbour/releases");
-    expect(screen.getByRole("region", { name: "How it works" }).textContent).toContain("false positives");
   });
 
   it("says when there's nothing to fix, while a release is being checked, and before the first", async () => {
@@ -122,7 +121,7 @@ describe("To fix", () => {
     show({ ...found, release: null, fixes: [] });
     const panel = await screen.findByRole("region", { name: "To fix" });
     expect(panel.textContent).toContain("SLAPorSLOP's checks run on each release you send");
-    expect(within(panel).getByRole("link", { name: "Submit a release" }).getAttribute("href")).toBe("/publish/harbour/releases");
+    expect(within(panel).getByRole("link", { name: "Send a release" }).getAttribute("href")).toBe("/publish/harbour/releases");
     // Suggestions show before there's a release too.
     expect(screen.getByRole("region", { name: "Worth doing" })).toBeTruthy();
   });

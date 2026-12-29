@@ -420,7 +420,7 @@ export function RepoScanList({
           <span className="muted">
             {scan.online_undeclared
               ? audience === "maker"
-                ? "Your code connects to the network, but your store page doesn't say it plays online. Tick what it connects to under Online on Edit store page, so players know about servers SLAPorSLOP can't check."
+                ? "Your code connects to the network, but your store page doesn't say it plays online. Tick what it connects to under Online on the Store page tab, so players know about servers SLAPorSLOP can't check."
                 : "The store page doesn't declare online play. Ask the maker to tick what it connects to, or reject it as a misleading page if it's hidden on purpose."
               : "Declared on the store page; players see a notice."}
           </span>

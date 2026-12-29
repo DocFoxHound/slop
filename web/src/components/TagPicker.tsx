@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// A store page's tags (Publish → New app and Edit store page): grouped by category, with a search
+// A store page's tags (Publish → New app and the Store page tab): grouped by category, with a search
 // across all of them, since there are over a hundred (migration 0089). Groups that rarely fit the
 // app's type start closed; each group's summary names what's picked in it, so nothing picked is
 // out of sight. Warns, without refusing, when a picked tag's category won't list the app (Kids &
@@ -15,7 +15,7 @@ import { InlineIcon } from "./StoreIcons";
 export const MAX_TAGS = 10;
 
 /** Categories that start closed for each type: games rarely need tool tags, and tools game ones. */
-const CLOSED: Record<AppKind, string[]> = { game: ["tools", "creative", "utilities"], app: ["games"] };
+const CLOSED: Record<AppKind, string[]> = { game: ["tools", "creative", "utilities", "servers", "learning"], app: ["games"] };
 
 /** A tag matches a search by its name or address, ignoring case ("open w" finds Open World). */
 export function tagMatches(tag: TagRef, query: string): boolean {

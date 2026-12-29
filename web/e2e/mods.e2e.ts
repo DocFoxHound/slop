@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { expect, signIn, test } from "./fixtures";
+import { expect, openFold, signIn, test } from "./fixtures";
 
 test("publishing a mod starts from the game it's for", async ({ page }) => {
   await signIn(page, "maker");
@@ -19,10 +19,12 @@ test("publishing a mod starts from the game it's for", async ({ page }) => {
 test("a game's store page can name its mods folder", async ({ page }) => {
   await signIn(page, "maker");
   await page.goto("/publish/mias-first");
+  await openFold(page, "Mods");
   await page.getByRole("radio", { name: /A folder in the game's files/ }).check();
   await page.getByRole("textbox", { name: /^Folder/ }).fill("mods");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page).toHaveURL(/\/app\/mias-first$/);
   await page.goto("/publish/mias-first");
+  await expect((await openFold(page, "Mods")).locator("summary").first()).toContainText("From mods");
   await expect(page.getByRole("radio", { name: /A folder in the game's files/ })).toBeChecked();
 });

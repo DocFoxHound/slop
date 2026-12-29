@@ -5,7 +5,8 @@
 // instead of files: its steps are the address and its checks, with no signature or scan, and a
 // step that says plainly what SLAPorSLOP can't check (the site itself). The checks end with the
 // release passed (its maker then publishes it), on hold (ReleaseHold.tsx says what holds it), or
-// failed; the last step puts a draft in the store, which its maker does from here or Manage.
+// failed; the last step puts a draft in the store, which its maker does right here. The maker
+// sees five stops and the one the app is at (PublishProgress), with every check a press away.
 
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -432,7 +433,7 @@ export function progressSteps(app: ProgressApp, releases: Release[], server: Ser
     steps.push({
       title: "Release",
       state: "waiting",
-      detail: "Submit a release below, or set up Slop Build to send them automatically.",
+      detail: "Pick a GitHub release, or let Slop Build send them for you.",
     });
   } else {
     steps.push({
@@ -695,7 +696,12 @@ function storeStep(app: ProgressApp, releases: Release[], published: Release | u
       title: "In the store",
       state: "skipped",
       stateLabel: "Private",
-      detail: "A private app is shared, not listed. To put it in the store, ask to make it public on Manage.",
+      detail: (
+        <>
+          A private app is shared, not listed. To put it in the store, ask to make it public in{" "}
+          {app.slug ? <Link to={`/publish/${app.slug}/settings#public`}>Settings</Link> : "Settings"}.
+        </>
+      ),
     };
   }
   if (listed && play && !comingSoon && !play.plays) {
@@ -891,6 +897,8 @@ function addressSteps(app: ProgressApp, releases: Release[]): Step[] {
  *  first one under way or not reached yet. Once every step is done, the last one. */
 export function currentStep(steps: Step[]): Step {
   return (
+    // Staff turning it down is the answer, whatever the checks before it found.
+    steps.find((s) => s.state === "problem" && s.stateLabel === "Turned down") ??
     steps.find((s) => s.state === "problem") ??
     steps.find((s) => s.state === "active" || s.state === "waiting") ??
     steps[steps.length - 1]
@@ -1027,14 +1035,153 @@ export function ListInStore({ slug, onListed }: { slug: string; onListed?: () =>
   );
 }
 
-export function PublishProgress(props: { app: ProgressApp; releases: Release[]; server: Server; onListed?: () => void }) {
+/** What to do about the step an app is at, in a few words. Exported for tests. */
+export function statusHeadline(step: Step): string {
+  if (step.state === "problem") return `Stuck at: ${step.title}`;
+  if (step.state === "done") return "In the store";
+  if (step.state === "skipped") return step.stateLabel === "Private" ? "Private" : step.title;
+  if (step.title === "Release") return "Next: send a release";
+  if (step.title === "Play address") return "Next: add the play address";
+  if (step.title === "Publish" && step.stateLabel === "Fix first") return "Next: fix what the checks found";
+  if (step.title === "Publish" && step.state === "active") return "Next: publish it";
+  if (step.title === "In the store" && step.action === "list") return "Next: put it in the store";
+  return `Waiting on: ${step.title}`;
+}
+
+/** The steps that are SLAPorSLOP's checks: all but the maker's own. */
+const checkSteps = (steps: Step[]) =>
+  steps.filter((s) => !["Store page", "Dedicated server", "Release", "Play address", "Publish", "In the store"].includes(s.title));
+
+/** One of the five stops on the way into the store. */
+export interface Stop {
+  title: string;
+  state: State;
+}
+
+/**
+ * The steps as five stops: Store page, Release (or Play address), Checks (all of them together),
+ * Publish, In the store. A stop with several steps stands where its worst one does; one with none
+ * yet is still to come. Exported for tests.
+ */
+export function pathStops(steps: Step[], browser: boolean): Stop[] {
+  const one = (title: string, names: string[]): Stop => ({
+    title,
+    state: steps.find((s) => names.includes(s.title))?.state ?? "waiting",
+  });
+  const release = browser ? one("Play address", ["Play address"]) : one("Release", ["Release"]);
+  const checks = checkSteps(steps);
+  const has = (state: State) => checks.some((s) => s.state === state);
+  const none: State = release.state === "skipped" ? "skipped" : "waiting";
+  const publish = steps.some((s) => s.title === "Publish") ? one("Publish", ["Publish"]) : { title: "Publish", state: none };
+  return [
+    one(steps[0]?.title ?? "Store page", ["Store page", "Dedicated server"]),
+    release,
+    {
+      title: "Checks",
+      state:
+        checks.length === 0 ? none : has("problem") ? "problem" : has("active") ? "active" : has("waiting") ? "waiting" : "done",
+    },
+    publish,
+    one("In the store", ["In the store"]),
+  ];
+}
+
+/** The button for the step an app is at, where it's done on another part of the maker's pages. */
+function StepAction({ app, step, latest }: { app: ProgressApp; step: Step; latest?: Release }) {
+  const base = `/publish/${app.slug}`;
+  const release = latest && `${base}/releases#release-${latest.id}`;
+  if (step.title === "Release" || step.title === "Play address") {
+    return (
+      <Link className="btn small slime" to={`${base}/releases#new-release`}>
+        {step.title === "Release" ? "Send a release" : "Add the play address"}
+      </Link>
+    );
+  }
+  if (!latest || !release) return null;
+  if (latest.status === "ready" && step.title === "Publish") {
+    return publishBlocked(latest) ? (
+      <Link className="btn small slime" to={`${base}/fixes`}>
+        See what to fix
+      </Link>
+    ) : (
+      <Link className="btn small slime" to={release}>
+        Publish version {latest.version}
+      </Link>
+    );
+  }
+  if (step.state !== "problem") return null;
+  return (
+    <Link className="btn small slime" to={latest.status === "failed" || latest.status === "rejected" ? `${base}/fixes` : release}>
+      {latest.status === "failed" || latest.status === "rejected" ? "See what to fix" : "See what holds it"}
+    </Link>
+  );
+}
+
+/**
+ * Where an app is on its way into the store: five stops, then only the one it's at, with what to
+ * do. Every check in full is one press away, and open while they're being made (what's wrong with a
+ * release is on the release itself). `action`: on a page other than Releases, a button to go and do it.
+ */
+export function PublishProgress(props: {
+  app: ProgressApp;
+  releases: Release[];
+  server: Server;
+  action?: boolean;
+  onListed?: () => void;
+}) {
   // While files are checked, "started 4 minutes ago" moves on between refreshes.
   const checking = props.releases.some((r) => r.status === "fetching");
   const now = useNow(checking ? 15_000 : null);
   const steps = progressSteps(props.app, props.releases, props.server, now);
+  const browser = Boolean(props.app.plays_in_browser);
+  const current = currentStep(steps);
+  const latest = props.releases.find((r) => r.status !== "withdrawn");
+  const listing = steps.find((s) => s.action === "list");
+  const checks = checkSteps(steps);
   return (
     <section className="panel panel-pad progress" aria-labelledby="progress-title">
-      <h2 id="progress-title">Publishing progress</h2>
+      <h2 id="progress-title" className="sr-only">
+        Publishing progress
+      </h2>
+      <ol className="path" aria-label="The way into the store">
+        {pathStops(steps, browser).map((s) => (
+          <li key={s.title} className={`path-stop ${s.state}`}>
+            <span className="path-dot" aria-hidden="true">
+              {ICON[s.state]}
+            </span>
+            <span>
+              {s.title}
+              <span className="sr-only">: {STATE_LABEL[s.state]}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className={`path-now ${current.state}`}>
+        <div className="path-words">
+          <p>
+            <b>{statusHeadline(current)}</b>{" "}
+            {current.state !== "done" && <span className="step-state">{current.stateLabel ?? STATE_LABEL[current.state]}</span>}
+          </p>
+          <p className="muted small">{current.detail}</p>
+          {/* With a button for it, a hold's link and what can be done there aren't said twice. */}
+          {current.more && !(props.action && current.state === "problem") && <p className="muted small">{current.more}</p>}
+        </div>
+        {listing && props.app.slug ? (
+          <ListInStore slug={props.app.slug} onListed={props.onListed} />
+        ) : (
+          props.action && props.app.slug && <StepAction app={props.app} step={current} latest={latest} />
+        )}
+      </div>
+      {!props.action && checks.length > 0 && <EveryCheck key={String(checking)} steps={checks} open={checking} />}
+    </section>
+  );
+}
+
+/** Every check in full, folded away unless `open`. */
+function EveryCheck({ steps, open: start }: { steps: Step[]; open: boolean }) {
+  return (
+    <details className="explain" open={start}>
+      <summary className="small">Every check</summary>
       <ol className="steps">
         {steps.map((s) => {
           const items = s.items ?? [];
@@ -1051,7 +1198,6 @@ export function PublishProgress(props: { app: ProgressApp; releases: Release[]; 
                 <b>{s.title}</b> <span className="step-state">{s.stateLabel ?? STATE_LABEL[s.state]}</span>
                 <div className="muted small">{s.detail}</div>
                 {s.more && <div className="muted small step-more">{s.more}</div>}
-                {s.action === "list" && props.app.slug && <ListInStore slug={props.app.slug} onListed={props.onListed} />}
                 {items.length > 0 &&
                   (open ? (
                     <StepItems items={items} label={`${s.title}: ${each}`} />
@@ -1066,6 +1212,6 @@ export function PublishProgress(props: { app: ProgressApp; releases: Release[]; 
           );
         })}
       </ol>
-    </section>
+    </details>
   );
 }

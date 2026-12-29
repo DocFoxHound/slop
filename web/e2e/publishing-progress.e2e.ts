@@ -208,10 +208,10 @@ test("each file's check shows while SLAPorSLOP works through them, and the page 
   await expect(files.nth(1)).toContainText("Started 2 minutes ago");
   await expect(files.nth(2)).toContainText("Linux (.rpm) Waiting");
   await expect(files.nth(3)).toContainText("Windows (.zip) Waiting");
-  await expect(box.locator("li.step").filter({ hasText: "Release" }).first()).toContainText("Version 1.0.0 received from Slop Build.");
+  // The five stops, with the checks under way.
+  await expect(box.locator("ol.path > li")).toHaveText([/Store page: Done/, /Release: Done/, /Checks: In progress/, /Publish: Not yet/, /In the store: Not yet/]);
   const step = (title: string) => box.locator("li.step").filter({ has: page.locator("b", { hasText: new RegExp(`^${title}$`) }) });
   await expect(step("Checks")).toContainText("Not yet");
-  await expect(step("Publish")).toContainText("Once a release passes the checks, you publish it");
 
   // Ten seconds on, the page looks again by itself: the next file.
   phase = 1;
@@ -223,6 +223,9 @@ test("each file's check shows while SLAPorSLOP works through them, and the page 
   // All checked: on hold for Defender's check, which is the maker's to run (Slop Check).
   phase = 2;
   await page.clock.fastForward(10_500);
+  // Nothing under way now: the checks fold, and the box says where it's stuck.
+  await expect(box.locator(".path-now")).toContainText("Stuck at: Checks");
+  await box.getByText("Every check", { exact: true }).click();
   const checks = step("Checks");
   await expect(checks).toContainText("Waiting for Microsoft Defender's check");
   await expect(checks).toContainText("Run Slop Check; it goes on by itself.");
@@ -249,7 +252,8 @@ test("each file's check shows while SLAPorSLOP works through them, and the page 
   await page.clock.fastForward(31_000);
   await expect.poll(() => loads).toBeGreaterThan(waiting);
   // Passed: Publish is the maker's.
-  const publish = step("Publish");
+  const publish = box.locator(".path-now");
+  await expect(publish).toContainText("Next: publish it");
   await expect(publish).toContainText("Waiting for you");
   // A draft: players get it once its maker puts it in the store.
   await expect(publish).toContainText("Version 1.0.0 passed every check. Publish it; players can get it once you put the app in the store.");
@@ -310,6 +314,7 @@ test("a file on hold or a release turned down says why in plain words, and links
   );
   await page.goto(`/publish/${slug}/releases`);
   const box = page.getByRole("region", { name: "Publishing progress" });
+  await box.getByText("Every check", { exact: true }).click();
   const filesStep = box.locator("li.step").filter({ hasText: "Files checked" });
   const windows = filesStep.getByRole("listitem").filter({ hasText: "Windows (.zip)" });
   await expect(windows).toContainText("On hold");
@@ -329,7 +334,7 @@ test("a file on hold or a release turned down says why in plain words, and links
     next: "Then submit a new release.",
   });
   await page.reload();
-  const review = box.locator("li.step").filter({ has: page.locator("b", { hasText: /^Checks$/ }) });
+  const review = box.locator(".path-now");
   await expect(review).toContainText("Turned down by SLAPorSLOP staff: The game doesn't start on Windows. Fix it and submit a new version, or ask SLAPorSLOP staff about it.");
   await expect(review).toContainText("or ask your AI agent to run get_fixes.");
   await review.getByRole("link", { name: "See what to fix" }).click();
