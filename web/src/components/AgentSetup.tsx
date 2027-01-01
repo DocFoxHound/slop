@@ -7,6 +7,7 @@
 // reference to that variable, so the token never goes into an AI chat or a command the AI sees.
 
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Link } from "react-router";
 
 import {
   EASY_SERVER,
@@ -35,14 +36,24 @@ import { ExternalLink } from "./ui";
  * The easy way: add SLAPorSLOP's MCP address to the AI tool, and approve it in the browser when it
  * asks. Nothing to copy but the address.
  */
-export function EasyConnect({ mcpUrl }: { mcpUrl: string }) {
+export function EasyConnect({
+  mcpUrl,
+  heading = "h4",
+  manageHref,
+}: {
+  mcpUrl: string;
+  heading?: "h2" | "h3" | "h4";
+  /** When shown outside Account → AI agents, link there to manage connected tools or make a token. */
+  manageHref?: string;
+}) {
   const [tool, setTool] = useState<EasyTool>("claude-code");
   const id = useId();
+  const Heading = heading;
   return (
     <div className="panel panel-pad agent-setup agent-connect" aria-labelledby={`${id}-title`} role="region">
-      <h4 className="agent-setup-title" id={`${id}-title`}>
+      <Heading className="agent-setup-title" id={`${id}-title`}>
         Connect your AI tool: the easy way
-      </h4>
+      </Heading>
       <p className="small">
         Give your AI tool SLAPorSLOP's address. It opens SLAPorSLOP in your browser, you choose what it may do and approve it, and
         you're done. There's no token to copy or keep safe.
@@ -54,17 +65,23 @@ export function EasyConnect({ mcpUrl }: { mcpUrl: string }) {
         </dd>
       </dl>
       <Tabs label="Your AI tool" items={EASY_TOOLS} current={tool} onChange={setTool} idBase={`${id}-tool`}>
-        <EasySteps tool={tool} mcpUrl={mcpUrl} />
+        <EasySteps tool={tool} mcpUrl={mcpUrl} manageHref={manageHref} />
       </Tabs>
       <p className="small">
-        Once it's approved, ask it: <q>Read maker_guide, then publish my game on SLAPorSLOP.</q> It shows in the list below, where
-        you can remove it any time.
+        Once it's approved, ask it: <q>Read maker_guide, then publish my game on SLAPorSLOP.</q>{" "}
+        {manageHref ? (
+          <>
+            Manage connected tools or make a manual token under <Link to={manageHref}>Account → AI agents</Link>.
+          </>
+        ) : (
+          "It shows in the list below, where you can remove it any time."
+        )}
       </p>
     </div>
   );
 }
 
-function EasySteps({ tool, mcpUrl }: { tool: EasyTool; mcpUrl: string }) {
+function EasySteps({ tool, mcpUrl, manageHref }: { tool: EasyTool; mcpUrl: string; manageHref?: string }) {
   const command = easyCommand(tool, mcpUrl);
   const signIn = signInCommand(tool);
   const approve = (
@@ -176,7 +193,15 @@ function EasySteps({ tool, mcpUrl }: { tool: EasyTool; mcpUrl: string }) {
             Look in your tool's settings for <b>MCP servers</b>, <b>connectors</b> or <b>integrations</b>, and add a server with the
             address above. Tools that can sign in to MCP servers (OAuth) open SLAPorSLOP in your browser to approve them.
           </p>
-          <p className="small">If your tool asks for a token instead, use the other way below: make a token.</p>
+          <p className="small">
+            {manageHref ? (
+              <>
+                If your tool asks for a token instead, make one under <Link to={manageHref}>Account → AI agents</Link>.
+              </>
+            ) : (
+              "If your tool asks for a token instead, use the other way below: make a token."
+            )}
+          </p>
         </>
       );
   }
