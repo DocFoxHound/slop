@@ -135,15 +135,21 @@ test("the terms list offers Try again when it can't load", async ({ page }) => {
 });
 
 test("the transparency report: a year's counts, and switching years", async ({ page }) => {
-  // Early 2027: two years to choose from, the newest first. (The server still lives in 2026, so
-  // 2027's numbers are this year's, as it would answer them then, except that no authority has
-  // asked for anything yet: other test files file legal requests, so 2026 may have some.)
-  await page.clock.setFixedTime(new Date("2027-02-01T12:00:00Z"));
-  await page.route(path("/v1/transparency/2027"), async (route) => {
-    const res = await route.fetch({ url: route.request().url().replace("/2027", "/2026") });
+  // Fake early next year in the browser so there are always at least two years to choose from,
+  // newest first. The server's seeded decisions live in `serverYear` (its real clock), so we serve
+  // `nextYear` from `serverYear` with empty legal requests to verify the empty-table state too.
+  const serverYear = new Date().getUTCFullYear();
+  const nextYear = serverYear + 1;
+  const serverStr = String(serverYear);
+  const nextStr = String(nextYear);
+  const expectedYears = Array.from({ length: nextYear - 2026 + 1 }, (_, i) => String(nextYear - i));
+
+  await page.clock.setFixedTime(new Date(`${nextYear}-02-01T12:00:00Z`));
+  await page.route(path(`/v1/transparency/${nextYear}`), async (route) => {
+    const res = await route.fetch({ url: route.request().url().replace(`/${nextYear}`, `/${serverYear}`) });
     const report = await res.json();
     await route.fulfill({
-      json: { ...report, year: 2027, complete: false, legal_requests: { ...report.legal_requests, by_country: [] } },
+      json: { ...report, year: nextYear, complete: false, legal_requests: { ...report.legal_requests, by_country: [] } },
     });
   });
   const asked: string[] = [];
@@ -154,15 +160,15 @@ test("the transparency report: a year's counts, and switching years", async ({ p
   await page.goto("/transparency");
   await expect(page.getByRole("heading", { name: "Transparency report", level: 1 })).toBeVisible();
   const year = page.getByRole("combobox", { name: "Year" });
-  await expect(year.locator("option")).toHaveText(["2027", "2026"]);
-  await expect(year).toHaveValue("2027");
-  await expect(page.getByText("2027 isn't over yet: these are the numbers so far.")).toBeVisible();
+  await expect(year.locator("option")).toHaveText(expectedYears);
+  await expect(year).toHaveValue(nextStr);
+  await expect(page.getByText(`${nextYear} isn't over yet: these are the numbers so far.`)).toBeVisible();
   // An empty table says so.
   const byCountry = page.getByRole("table", { name: "By country" });
   await expect(byCountry.getByRole("cell", { name: "None" })).toBeVisible();
 
-  await year.selectOption("2026");
-  await expect.poll(() => asked).toEqual(["2027", "2026"]);
+  await year.selectOption(serverStr);
+  await expect.poll(() => asked).toEqual([nextStr, serverStr]);
   // The seed's decisions: Delisted Dash taken out of the store, and Sid suspended.
   const decisions = page.getByRole("table", { name: "Decisions by action" });
   await expect(decisions.getByRole("row", { name: /App taken out of the store \d+/ })).toBeVisible();
@@ -172,7 +178,7 @@ test("the transparency report: a year's counts, and switching years", async ({ p
   const { legal_requests } = await call<{ legal_requests: { by_country: Array<{ key: string; count: number }> } }>(
     null,
     "GET",
-    "/v1/transparency/2026",
+    `/v1/transparency/${serverYear}`,
   );
   await expect(byCountry.locator("tbody tr")).toHaveText(
     legal_requests.by_country.length ? legal_requests.by_country.map((r) => `${r.key}${r.count}`) : ["None"],
@@ -180,12 +186,12 @@ test("the transparency report: a year's counts, and switching years", async ({ p
   await expect(page.getByText(/^Decisions made by automated tools alone: 0\./)).toBeVisible();
 
   // A finished year has no "so far" note.
-  await page.route(path("/v1/transparency/2026"), async (route) => {
+  await page.route(path(`/v1/transparency/${serverYear}`), async (route) => {
     const res = await route.fetch();
     await route.fulfill({ json: { ...(await res.json()), complete: true } });
   });
-  await year.selectOption("2027");
-  await year.selectOption("2026");
+  await year.selectOption(nextStr);
+  await year.selectOption(serverStr);
   await expect(decisions).toBeVisible();
   await expect(page.getByText(/isn't over yet/)).toHaveCount(0);
 });

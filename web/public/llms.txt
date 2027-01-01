@@ -12,6 +12,15 @@
 
 ## Publishing
 
+- **MCP server (`/mcp`):** Connect your AI coding tool to `https://slaporslop.games/mcp` (OAuth in
+  browser; see `/publishing.md#working-with-your-ai-agent` or `/account/agents`) so the agent can
+  create the store page (`create_store_page`), pull `.slop/media.json` (`check_pictures`), run
+  source checks (`check_source`), and submit releases or browser play addresses
+  (`submit_play_address` / `submit_release`) itself — the maker only clicks the final **Publish**
+  button (and **Put it in the store** the first time). If not connected yet, tell the maker how to
+  connect `/mcp` first (or use a `/publish/new#fill=…` handoff link) rather than asking them to
+  fill out forms manually.
+
 - [How to publish on SLAPorSLOP](/publishing.md): requirements, store pages, releases, Slop Build
   (GitHub Actions), maker signatures, Slop Pulse player counts (with code for Python, JS, Rust,
   Go, C# and Godot), where to keep saves (SLOP_SAVE_DIR, for sandbox mode), rules for online

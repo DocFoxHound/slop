@@ -11,17 +11,29 @@ publish: what SLAPorSLOP asks of your project, how to set it up, and what happen
 > there."*
 
 **Want your agent to do all of it, store page included?** Connect it to SLAPorSLOP: give your AI
-tool this site's `/mcp` address and approve it in your browser (Account → AI agents shows the
-steps for each tool; see [Working with your AI agent](#working-with-your-ai-agent)). Then it
-creates the store page, submits releases and follows their checks itself (you press Publish). Without a connection it
-can prepare the repository, check it, and hand you a link that fills in the store page.
+tool this site's `/mcp` address (`https://slaporslop.games/mcp`) and approve it in your browser
+(Account → AI agents shows the steps for each tool; see
+[Working with your AI agent](#working-with-your-ai-agent)). Once connected, **your agent creates
+the store page (`create_store_page`), pulls `.slop/media.json` (`check_pictures`), runs source
+checks (`check_source`), and submits releases or browser play addresses (`submit_play_address` /
+`submit_release` / `submit_github_release`) itself** — you don't fill out any forms on the site.
+Only the final **Publish** button (and **Put it in the store** the first time) requires you signed
+in.
+
+> **Note for AI agents:** Never tell the user to manually create the app, copy-paste store fields,
+> click Check Media, or submit the release when you can connect to `/mcp` first. If you don't have
+> SLAPorSLOP's MCP tools yet, **stop and give the user the one-line setup command** from
+> [Working with your AI agent](#working-with-your-ai-agent) (or Account → AI agents) so they can
+> connect you in their browser. If they prefer not to connect MCP, **still don't make them
+> copy-paste fields** — build a pre-filled [handoff link](#hand-the-person-one-link)
+> (`/publish/new#fill=…`) that opens the form ready to submit.
 
 It's written so that a person or an AI agent can follow it from start to finish. Agents: the
 [checklist for agents](#checklist-for-agents) near the end lists every step in order, and
 [What SLAPorSLOP asks of your project](#what-slaporslop-asks-of-your-project) says what's required and what's
 optional.
 
-> Every release is checked by SLAPorSLOP; then you publish it yourself.
+> Every release is checked by SLAPorSLOP; then you press Publish yourself.
 
 ## Why publish on SLAPorSLOP
 
@@ -733,9 +745,15 @@ business (the browser's storage, or your server).
 - **Later:** your app's **Releases** page has a **Play address** form instead of the release
   picker: the address (filled in with the one Play opens now), a version (a next one is
   suggested), the commit (optional on GitHub), the age rating and notes for players.
-- **AI agents:** `submit_play_address` with `slug`, `play_address` and `version` (and optionally
-  `commit_sha`, `notes` and `rating`), or `POST /v1/apps/{slug}/releases` with
-  `{"version": "1.0.0", "play_address": "https://…"}` and no `files`.
+- **AI agents:** once connected to `/mcp` with publish access, do the whole setup yourself — call
+  `create_store_page` (`kind: "game"`, `platforms: ["browser"]`), `check_pictures` to pull
+  `.slop/media.json`, and `submit_play_address` with `slug`, `play_address` and `version` (and
+  optionally `commit_sha`, `notes` and `rating`), or `POST /v1/apps/{slug}/releases` with
+  `{"version": "1.0.0", "play_address": "https://…"}` and no `files`. Then wait for checks to turn
+  `ready` (`list_releases`) and hand the maker the link to press **Publish** (and **Put it in the
+  store** the first time). If you aren't connected to `/mcp` yet, tell the maker how to connect
+  `/mcp` first (or give them a pre-filled [handoff link](#hand-the-person-one-link) with
+  `play_address`) instead of asking them to copy-paste fields manually.
 
 SLAPorSLOP keeps the address in a standard form (for example, with a `/` after the site's name).
 The usual limits apply: a version can't be used twice, and up to three releases can be being
@@ -2405,20 +2423,29 @@ is free), create the store page with `kind` `game` and `platforms` `["browser"]`
 address with `submit_play_address` (or, in a [handoff link](#hand-the-person-one-link),
 `play_address`). Its checks take seconds; then the owner publishes it.
 
-0. **Get connected first** if you don't have SLAPorSLOP's tools (`maker_guide`, `create_store_page`…).
-   Ask the owner to add SLAPorSLOP to your tool at this site's `/mcp` address (e.g.
-   `https://slaporslop.games/mcp`); Account → AI agents (`/account/agents`), "Connect your AI tool:
-   the easy way", shows the steps for each tool (in Claude Code:
+0. **Get connected first** if you don't have SLAPorSLOP's tools (`maker_guide`, `create_store_page`,
+   `check_pictures`, `submit_play_address`, `submit_release`…). **Do not tell the owner to manually
+   create the app, copy-paste store fields, click Check Media, or submit the release.** Creating
+   the store page, checking media, and submitting releases are *your* job once connected — only the
+   final **Publish** click (and **Put it in the store** the first time) is human-only. Ask the
+   owner to add SLAPorSLOP to your tool at this site's `/mcp` address (e.g.
+   `https://slaporslop.games/mcp`), giving them the exact command for their tool from
+   [Working with your AI agent](#working-with-your-ai-agent) or Account → AI agents
+   (`/account/agents`, e.g. in Claude Code:
    `claude mcp add --transport http --scope user slaporslop https://slaporslop.games/mcp`, then
-   `/mcp`). They approve you in their browser: **Also change store pages and submit releases**, and
-   **All my apps** (a connection for some apps can't create new ones), and accept the Publisher
-   Agreement the page shows. If your tool can't sign in that way, they make a token instead
-   (**Make token** on the same page) and follow its setup steps in their own terminal window (see
-   [Working with your AI agent](#working-with-your-ai-agent)). Never ask them to paste a token
-   into the chat, and never print `SLOP_TOKEN`; if a token shows up in the conversation, tell them
-   to remove it on Account → AI agents and make a new one. Then read `maker_guide`. Without a
-   connection, do steps 1–6 and 10, [hand the person one link](#hand-the-person-one-link) for the
-   store page, and hand them the rest.
+   `/mcp`; in Gemini CLI:
+   `gemini mcp add --scope user --transport http slaporslop https://slaporslop.games/mcp`, then
+   `/mcp auth slaporslop`). They approve you in their browser with **Also change store pages and
+   submit releases** and **All my apps** (a connection for some apps can't create new ones), and
+   accept the Publisher Agreement the page shows. If your tool can't sign in that way, they make a
+   token instead (**Make token** on the same page) and follow its setup steps in their own terminal
+   window (see [Working with your AI agent](#working-with-your-ai-agent)). Never ask them to paste
+   a token into the chat, and never print `SLOP_TOKEN`; if a token shows up in the conversation,
+   tell them to remove it on Account → AI agents and make a new one. Once connected, read
+   `maker_guide` and execute steps 7–10 yourself. Only if the owner explicitly chooses not to
+   connect `/mcp`, do steps 1–6 and 10, and [hand them one pre-filled link](#hand-the-person-one-link)
+   (`/publish/new#fill=…`, including `play_address` for browser games) rather than asking them to
+   copy-paste fields.
 1. Confirm the project is open source in a Git repository, and that it has a `LICENSE` file with an
    OSI-approved licence. If not, ask the owner which licence to use; don't choose one for them. If
    the owner has no repository or GitHub account yet (many people who build with AI don't),
