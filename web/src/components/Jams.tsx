@@ -11,6 +11,8 @@ import { newAppLimitChanged, waitUntil } from "./NewAppLimit";
 
 /** How soon a jam has to start to be announced on the front page. */
 const SOON_DAYS = 14;
+/** How long after ending a jam with winners stays celebrated on the front page. */
+const WINNERS_DAYS = 30;
 
 /** "Ends Jan 11, 2027, 9:30 AM", in the viewer's own time zone. */
 export function jamWhen(jam: Pick<JamSummary, "phase" | "starts_at" | "ends_at">): string {
@@ -23,23 +25,83 @@ export function entriesText(n: number): string {
   return `${n.toLocaleString()} ${n === 1 ? "entry" : "entries"}`;
 }
 
-/** The jam to announce: the running one that ends first, or the next to start within two weeks. */
+/** Days remaining until `iso` (rounded up, at least 1 while in the future). */
+export function daysLeft(iso: string, now: number = Date.now()): number | null {
+  const ms = new Date(iso).getTime() - now;
+  if (Number.isNaN(ms) || ms <= 0) return null;
+  return Math.max(1, Math.ceil(ms / 86_400_000));
+}
+
+/**
+ * The jam to announce on the front page and surface in the store nav: the running one ending
+ * first, else one starting within two weeks, else an ended jam with winners from the last 30 days.
+ */
 export function jamToAnnounce(jams: JamSummary[], now: number = Date.now()): JamSummary | undefined {
   return (
     jams.find((j) => j.phase === "running") ??
-    jams.find((j) => j.phase === "upcoming" && new Date(j.starts_at).getTime() - now < SOON_DAYS * 86_400_000)
+    jams.find((j) => j.phase === "upcoming" && new Date(j.starts_at).getTime() - now < SOON_DAYS * 86_400_000) ??
+    jams.find(
+      (j) =>
+        j.phase === "ended" &&
+        Boolean(j.winners?.length) &&
+        now - new Date(j.ends_at).getTime() < WINNERS_DAYS * 86_400_000,
+    )
   );
 }
 
-/** On the front page while a jam runs or is about to start. Nothing otherwise. */
+/** On the front page while a jam runs, is about to start, or recently announced winners. */
 export function JamNotice() {
   const jams = useLoad(() => api.jams.list(), []);
   const jam = jams.data && jamToAnnounce(jams.data);
   if (!jam) return null;
+
+  if (jam.phase === "ended" && jam.winners && jam.winners.length > 0) {
+    return (
+      <section className="notice jam-banner jam-winners-banner" aria-labelledby="jam-notice">
+        <div className="jam-banner-head">
+          <span className="badge award">
+            <span aria-hidden="true">🏆</span> BUILD-OFF WINNERS
+          </span>
+          <span className="muted small">{jamWhen(jam)}</span>
+        </div>
+        <h2 id="jam-notice">
+          Build-Off winners: <Link to={`/jams/${jam.slug}`}>{jam.title}</Link>
+        </h2>
+        <div className="jam-winners-row">
+          {jam.winners.slice(0, 5).map((w) => (
+            <Link key={w.slug} to={`/app/${w.slug}`} className="badge award">
+              <span aria-hidden="true">🏆</span> {w.title} · {w.prize}
+            </Link>
+          ))}
+        </div>
+        <div className="jam-banner-actions">
+          <Link to={`/jams/${jam.slug}`} className="btn small slime">
+            See all entries
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
+  const remaining = jam.phase === "running" ? daysLeft(jam.ends_at) : null;
   return (
-    <section className="notice invite-notice" aria-labelledby="jam-notice">
+    <section className="notice invite-notice jam-banner" aria-labelledby="jam-notice">
+      <div className="jam-banner-head">
+        <span className="badge official">{jam.phase === "running" ? "BUILD-OFF · ON NOW" : "BUILD-OFF · COMING UP"}</span>
+        {jam.prizes.length > 0 && (
+          <span className="badge award">
+            <span aria-hidden="true">🏆</span> Top prize: {jam.prizes[0]}
+            {jam.prizes.length > 1 ? ` · ${jam.prizes.length} prizes` : ""}
+          </span>
+        )}
+        {remaining !== null && (
+          <span className="muted small">
+            {remaining} {remaining === 1 ? "day" : "days"} left
+          </span>
+        )}
+      </div>
       <h2 id="jam-notice">
-        {jam.phase === "running" ? "Game jam on now" : "Game jam coming up"}: <Link to={`/jams/${jam.slug}`}>{jam.title}</Link>
+        {jam.phase === "running" ? "Build-Off on now" : "Build-Off coming up"}: <Link to={`/jams/${jam.slug}`}>{jam.title}</Link>
       </h2>
       <p>
         {jam.theme && (
@@ -48,8 +110,18 @@ export function JamNotice() {
           </>
         )}
         {jamWhen(jam)}.
-        {jam.phase === "running" && jam.entries > 0 && ` ${entriesText(jam.entries)} so far: play them and vote.`}
+        {jam.phase === "running" && jam.entries > 0 && ` ${entriesText(jam.entries)} so far: play them and rate them.`}
       </p>
+      <div className="jam-banner-actions">
+        <Link to={`/jams/${jam.slug}${jam.phase === "running" ? "#enter" : ""}`} className="btn small slime">
+          {jam.phase === "running" ? "Enter the Build-Off" : "See Build-Off details"}
+        </Link>
+        {jam.phase === "running" && jam.entries > 0 && (
+          <Link to={`/jams/${jam.slug}#entries`} className="btn small">
+            Play entries ({jam.entries.toLocaleString()})
+          </Link>
+        )}
+      </div>
     </section>
   );
 }
@@ -79,7 +151,7 @@ export function useJamEntry(jam: string, onChanged: (page: JamPage) => void) {
     error,
     said,
     enter: (app: string, title: string) => run(() => api.jams.enter(jam, app), `${title} is entered.`),
-    leave: () => run(() => api.jams.leave(jam), "Taken out of the jam. You can enter again until it ends."),
+    leave: () => run(() => api.jams.leave(jam), "Taken out of the Build-Off. You can enter again until it ends."),
   };
 }
 
@@ -128,7 +200,7 @@ function JamForApp({ jam: jamSlug, slug, title }: { jam: string; slug: string; t
   return (
     <section className="panel panel-pad" aria-labelledby={`jam-${jam.slug}`}>
       <h2 id={`jam-${jam.slug}`}>
-        Game jam: <Link to={`/jams/${jam.slug}`}>{jam.title}</Link>
+        Build-Off: <Link to={`/jams/${jam.slug}`}>{jam.title}</Link>
       </h2>
       {isEntry ? (
         <>
@@ -141,7 +213,7 @@ function JamForApp({ jam: jamSlug, slug, title }: { jam: string; slug: string; t
           </p>
           <p className="muted small">{jamWhen(jam)}.</p>
           <button type="button" className="btn small" disabled={entry.busy} onClick={() => void entry.leave()}>
-            {entry.busy ? "Taking it out…" : "Take it out of the jam"}
+            {entry.busy ? "Taking it out…" : "Take it out of the Build-Off"}
           </button>
         </>
       ) : (

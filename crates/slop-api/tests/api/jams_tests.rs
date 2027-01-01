@@ -452,3 +452,109 @@ async fn staff_run_the_jams(db: PgPool) {
             .unwrap();
     assert_eq!(logged, ["jam.created", "jam.changed", "jam.removed"]);
 }
+
+#[sqlx::test(migrator = "slop_api::MIGRATOR")]
+async fn staff_shortlist_contestants_and_winner_badges_show_on_games(db: PgPool) {
+    let app = test_app(db).await;
+    let (_, admin) = make_admin(&app, "Ada").await;
+    let (mia, mia_cookie) = app.user("Mia", "US").await;
+    let (_, someone) = app.user("Someone", "US").await;
+    jam(
+        &app,
+        &admin,
+        "spring",
+        -2,
+        48,
+        json!({ "title": "Spring AI Jam" }),
+    )
+    .await;
+    listed_with(&app, mia, "pond", "released", "new_listing_at = now()").await;
+    assert_eq!(
+        app.send(enter(&mia_cookie, "spring", "pond"))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+
+    // Non-staff can't shortlist.
+    let res = app
+        .send(
+            req(Method::PUT, "/v1/admin/jams/spring/entries/pond/shortlist")
+                .cookie(&someone)
+                .json(json!({ "shortlisted": true })),
+        )
+        .await;
+    assert!(res.status().is_client_error());
+
+    // Staff shortlist, then unshortlist; private to staff (never on public jam page, no notification).
+    let shortlist = |on: bool| {
+        req(Method::PUT, "/v1/admin/jams/spring/entries/pond/shortlist")
+            .cookie(&admin)
+            .json(json!({ "shortlisted": on }))
+    };
+    let res = body_json(app.send(shortlist(true)).await).await;
+    assert_eq!(res["jams"][0]["entries"][0]["shortlisted"], true);
+    assert!(res["jams"][0]["entries"][0]["shortlisted_at"].is_string());
+    let public = page(&app, "spring", None).await;
+    assert!(public["apps"][0].get("shortlisted").is_none());
+    let notices: i64 = sqlx::query_scalar("select count(*) from notifications where user_id = $1")
+        .bind(mia)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(notices, 0);
+
+    let res = body_json(app.send(shortlist(false)).await).await;
+    assert_eq!(res["jams"][0]["entries"][0]["shortlisted"], false);
+    assert_eq!(res["jams"][0]["entries"][0]["shortlisted_at"], Value::Null);
+
+    // Awarding a prize puts the winner badge on the app's store page, catalog tiles, and jam list.
+    assert_eq!(
+        app.send(
+            req(Method::PUT, "/v1/admin/jams/spring/entries/pond")
+                .cookie(&admin)
+                .json(json!({ "prize": "1st Place" })),
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    let detail = body_json(app.send(req(Method::GET, "/v1/apps/pond")).await).await;
+    assert_eq!(
+        detail["jam_prizes"],
+        json!([{ "jam_slug": "spring", "jam_title": "Spring AI Jam", "prize": "1st Place" }])
+    );
+    assert_eq!(detail["jam_prize"], "1st Place");
+    let catalog = body_json(app.send(req(Method::GET, "/v1/apps")).await).await;
+    assert_eq!(catalog["apps"][0]["jam_prize"], "1st Place");
+    let jams_list = body_json(app.send(req(Method::GET, "/v1/jams")).await).await;
+    assert_eq!(
+        jams_list["jams"][0]["winners"],
+        json!([{ "slug": "pond", "title": "pond", "prize": "1st Place" }])
+    );
+
+    // Taking the prize back clears the winner badges everywhere.
+    assert_eq!(
+        app.send(
+            req(Method::PUT, "/v1/admin/jams/spring/entries/pond")
+                .cookie(&admin)
+                .json(json!({ "prize": null })),
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    let detail = body_json(app.send(req(Method::GET, "/v1/apps/pond")).await).await;
+    assert_eq!(detail["jam_prizes"], json!([]));
+    assert!(detail.get("jam_prize").is_none());
+    let jams_list = body_json(app.send(req(Method::GET, "/v1/jams")).await).await;
+    assert_eq!(jams_list["jams"][0]["winners"], json!([]));
+
+    let logged: Vec<String> = sqlx::query_scalar(
+        "select action from audit_log where action in ('jam.shortlist', 'jam.unshortlist') order by id",
+    )
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(logged, ["jam.shortlist", "jam.unshortlist"]);
+}

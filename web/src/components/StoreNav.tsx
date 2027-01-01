@@ -10,17 +10,25 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { api, shownCategories, type Category } from "../api";
 import { useLoad } from "../hooks";
 import type { StoreIconName } from "../storeIcons";
+import { jamToAnnounce } from "./Jams";
 import { CategoryIcon, StoreIcon, TagIcon } from "./StoreIcons";
+import { DISCORD_URL, ExternalLink } from "./ui";
 
 /** Categories with their own place on the bar; the rest are under More. */
 const ON_BAR = ["games", "family", "utilities"];
 
-type Section = "browse" | "discover" | "games" | "family" | "utilities" | "more" | null;
+type Section = "browse" | "discover" | "games" | "family" | "utilities" | "jams" | "more" | null;
 
 /** Which part of the bar the page is in. */
-export function storeSection(pathname: string, search: string, categories: Category[] | undefined): Section {
+export function storeSection(
+  pathname: string,
+  search: string,
+  categories: Category[] | undefined,
+  jamsOnBar = false,
+): Section {
   if (pathname === "/browse") return "browse";
   if (pathname === "/discover" || pathname === "/recommended") return "discover";
+  if (jamsOnBar && (pathname === "/jams" || pathname.startsWith("/jams/"))) return "jams";
   let category: string | undefined;
   // A category's page, or its full list (/browse/<slug>/all).
   if (pathname.startsWith("/browse/")) category = decodeURIComponent(pathname.slice("/browse/".length).split("/")[0]);
@@ -40,7 +48,10 @@ export function storeSection(pathname: string, search: string, categories: Categ
 export function StoreNav() {
   const location = useLocation();
   const categories = useLoad(() => api.categories(), []);
-  const section = storeSection(location.pathname, location.search, categories.data);
+  const jams = useLoad(() => api.jams.list().catch(() => []), []);
+  const activeJam = jams.data ? jamToAnnounce(jams.data) : undefined;
+  const jamsOnBar = Boolean(activeJam);
+  const section = storeSection(location.pathname, location.search, categories.data, jamsOnBar);
   // A category with hardly anything in it isn't on the bar, unless it's the page you're on.
   const shows = (slug: string) => section === slug || Boolean(shownCategories(categories.data)?.some((c) => c.slug === slug));
   const item = (key: Exclude<Section, null>, to: string, label: string, icon: StoreIconName) => (
@@ -57,6 +68,7 @@ export function StoreNav() {
         {item("games", "/browse/games", "Games", "games")}
         {shows("family") && item("family", "/browse/family", "Kids & Family", "family")}
         {shows("utilities") && item("utilities", "/browse/utilities", "Utilities", "utilities")}
+        {jamsOnBar && item("jams", activeJam ? `/jams/${activeJam.slug}` : "/jams", "Build-Off", "jams")}
       </div>
       <MoreMenu on={section === "more"} categories={shownCategories(categories.data)?.filter((c) => !ON_BAR.includes(c.slug))} />
       <StoreSearch />
@@ -139,7 +151,7 @@ const DISCOVER: Array<[string, StoreIconName, string]> = [
   ["/made-with-people", "made", "Made with people"],
   ["/community", "community", "Community builds"],
   ["/teams", "teams", "Teams"],
-  ["/jams", "jams", "Game jams"],
+  ["/jams", "jams", "Build-Offs"],
 ];
 
 /** For makers, in More and on the sidebar. */
@@ -349,6 +361,10 @@ export function StoreFooter() {
           <StoreIcon name="signing" />
           Code signing policy
         </a>
+        <ExternalLink href={DISCORD_URL}>
+          <StoreIcon name="chat" />
+          Discord
+        </ExternalLink>
         <Link to="/contact">
           <StoreIcon name="contact" />
           Contact

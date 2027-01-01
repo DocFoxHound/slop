@@ -19,6 +19,7 @@ import { WindowControls } from "./WindowControls";
 import { useSession } from "../session";
 import { fragmentId, onTestSite, siteName } from "../browsing";
 import { StoreIcon } from "./StoreIcons";
+import { DISCORD_URL, ExternalLink } from "./ui";
 import type { StoreIconName } from "../storeIcons";
 
 const TABS = [
@@ -169,6 +170,9 @@ export function Layout() {
           <AdminTab />
         </div>
         <div className="grow" data-tauri-drag-region />
+        <ExternalLink className="btn small discord-btn" href={DISCORD_URL}>
+          <StoreIcon name="chat" size={14} /> Discord
+        </ExternalLink>
         <Bell />
         <MeMenu />
         <WindowControls />

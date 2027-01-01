@@ -24,7 +24,7 @@ import { InlineIcon, StoreIcon } from "../components/StoreIcons";
 import { ModControls } from "../components/ModControls";
 import { DedicatedServers } from "../components/DedicatedServers";
 import { DonateButton } from "../components/Donate";
-import { AwardBadges } from "../components/Awards";
+import { AwardBadges, JamWinnerBadges } from "../components/Awards";
 import { InterestedButton } from "../components/Interested";
 import { AppNews } from "../components/News";
 import { workflowName } from "./Releases";
@@ -288,6 +288,7 @@ function AppView({ app }: { app: AppDetail }) {
                   </span>
                 )}
                 <AwardBadges awards={app.awards} />
+                <JamWinnerBadges prizes={app.jam_prizes} />
               </div>
               {app.content_labels.length > 0 && (
                 <div className="label-chips" aria-label="Content labels">

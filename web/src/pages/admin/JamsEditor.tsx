@@ -53,16 +53,17 @@ export function JamsEditor() {
   return (
     <details className="panel panel-pad" open>
       <summary>
-        <b>Game jams</b> <span className="muted">({shown?.length ?? "…"})</span>
+        <b>Build-Offs</b> <span className="muted">({shown?.length ?? "…"})</span>
       </summary>
       <p className="muted small">
-        Set a theme, the dates and the prizes, then publish it. Everyone sees a published jam under More → Game jams, and on the
-        front page from two weeks before it starts; the theme stays hidden until then. Players' ordinary votes rank the
-        entries. Changes are logged.
+        Set a theme, the dates and the prizes, then publish it. Everyone sees a published Build-Off under Build-Offs, and on the
+        front page from two weeks before it starts (plus a winners banner for 30 days after it ends once prizes are awarded).
+        Shortlist contestants privately while judging; giving a prize notifies the maker and adds a winner badge to the game.
+        Changes are logged.
       </p>
       {current.error && <ErrorState error={current.error} onRetry={current.reload} />}
       {shown?.map((j) => <JamEditor key={j.slug} jam={j} onChanged={setList} />)}
-      {shown?.length === 0 && !adding && <div className="empty-state">No jams yet.</div>}
+      {shown?.length === 0 && !adding && <div className="empty-state">No Build-Offs yet.</div>}
       {adding ? (
         <JamForm
           initial={EMPTY}
@@ -75,7 +76,7 @@ export function JamsEditor() {
         />
       ) : (
         <button type="button" className="btn small" onClick={() => setAdding(true)}>
-          New jam
+          New Build-Off
         </button>
       )}
     </details>
@@ -84,12 +85,22 @@ export function JamsEditor() {
 
 function JamEditor({ jam, onChanged }: { jam: AdminJam; onChanged: (jams: AdminJam[]) => void }) {
   const action = useAction(() => undefined);
+  const [filter, setFilter] = useState<"all" | "shortlisted" | "winners">("all");
+  const shortlistedCount = jam.entries.filter((e) => e.shortlisted).length;
+  const winnersCount = jam.entries.filter((e) => Boolean(e.prize)).length;
+  const visible = jam.entries.filter((e) => {
+    if (filter === "shortlisted") return Boolean(e.shortlisted);
+    if (filter === "winners") return Boolean(e.prize);
+    return true;
+  });
   return (
     <details className="panel panel-pad">
       <summary>
         <b>{jam.title}</b>{" "}
         <span className="muted small">
           {jam.published ? jamWhen(jam) : "Not published"} · {entriesText(jam.entries.length)}
+          {shortlistedCount > 0 && ` · ${shortlistedCount} shortlisted`}
+          {winnersCount > 0 && ` · ${winnersCount} ${winnersCount === 1 ? "winner" : "winners"}`}
         </span>
       </summary>
       {jam.published && (
@@ -99,38 +110,103 @@ function JamEditor({ jam, onChanged }: { jam: AdminJam; onChanged: (jams: AdminJ
       )}
       <JamForm initial={draftOf(jam)} onChanged={onChanged} />
       <h3>Entries</h3>
-      {jam.entries.length === 0 && <p className="muted small">None yet.</p>}
-      <ul className="plain">
-        {jam.entries.map((e) => (
-          <li key={e.slug}>
-            <div className="title-row">
-              <Link to={`/app/${e.slug}`}>
-                <b>{e.title}</b>
-              </Link>
-              <span className="muted small">
-                by <Link to={`/admin?tab=users&user=${encodeURIComponent(e.maker_id)}`}>{e.maker}</Link>
-              </span>
-              {!e.in_store && <span className="badge warn">NOT IN THE STORE: HIDDEN</span>}
-            </div>
-            <PrizeForm
-              key={e.prize ?? ""}
-              title={e.title}
-              prize={e.prize ?? ""}
-              busy={action.busy !== undefined}
-              onSave={(prize) => void action.run(e.slug, async () => onChanged(await api.admin.setJamPrize(jam.slug, e.slug, prize)))}
-            />
-            <ReasonButton
-              label={`Take ${e.title} out`}
-              placeholder="Why, for the maker"
-              danger
-              disabled={action.busy !== undefined}
-              onSubmit={(reason) =>
-                void action.run(e.slug, async () => onChanged(await api.admin.removeJamEntry(jam.slug, e.slug, reason)))
-              }
-            />
-          </li>
-        ))}
-      </ul>
+      {jam.entries.length === 0 ? (
+        <p className="muted small">None yet.</p>
+      ) : (
+        <>
+          <div className="jam-filter-bar" role="group" aria-label="Filter entries">
+            <button
+              type="button"
+              className={`btn small${filter === "all" ? " slime" : ""}`}
+              aria-pressed={filter === "all"}
+              onClick={() => setFilter("all")}
+            >
+              All ({jam.entries.length})
+            </button>
+            <button
+              type="button"
+              className={`btn small${filter === "shortlisted" ? " slime" : ""}`}
+              aria-pressed={filter === "shortlisted"}
+              onClick={() => setFilter("shortlisted")}
+            >
+              Shortlisted ({shortlistedCount})
+            </button>
+            <button
+              type="button"
+              className={`btn small${filter === "winners" ? " slime" : ""}`}
+              aria-pressed={filter === "winners"}
+              onClick={() => setFilter("winners")}
+            >
+              Winners ({winnersCount})
+            </button>
+          </div>
+          {visible.length === 0 ? (
+            <p className="muted small">
+              {filter === "shortlisted" ? "No shortlisted contestants yet." : "No prize winners yet."}
+            </p>
+          ) : (
+            <ul className="plain jam-admin-entries">
+              {visible.map((e) => (
+                <li key={e.slug} className={`jam-admin-entry${e.shortlisted ? " shortlisted" : ""}`}>
+                  <div className="jam-admin-entry-top">
+                    <div className="title-row">
+                      <Link to={`/app/${e.slug}`}>
+                        <b>{e.title}</b>
+                      </Link>
+                      <span className="muted small">
+                        by <Link to={`/admin?tab=users&user=${encodeURIComponent(e.maker_id)}`}>{e.maker}</Link>
+                      </span>
+                      {e.plays_in_browser && <span className="badge official">BROWSER</span>}
+                      {!e.in_store && <span className="badge warn">NOT IN THE STORE: HIDDEN</span>}
+                      {e.prize && (
+                        <span className="badge award">
+                          <span aria-hidden="true">🏆</span> {e.prize}
+                        </span>
+                      )}
+                      {(e.vote_count ?? 0) > 0 && (
+                        <span className="muted small">
+                          {e.not_slop_percent !== null && e.not_slop_percent !== undefined ? `${e.not_slop_percent}% Slaps · ` : ""}
+                          {e.vote_count} {e.vote_count === 1 ? "vote" : "votes"}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className={`btn small${e.shortlisted ? " shortlisted" : ""}`}
+                      aria-pressed={Boolean(e.shortlisted)}
+                      disabled={action.busy !== undefined}
+                      onClick={() =>
+                        void action.run(`shortlist:${e.slug}`, async () =>
+                          onChanged(await api.admin.setJamShortlist(jam.slug, e.slug, !e.shortlisted)),
+                        )
+                      }
+                    >
+                      <span aria-hidden="true">{e.shortlisted ? "★" : "☆"}</span>{" "}
+                      {e.shortlisted ? `Shortlisted ${e.title}` : `Shortlist ${e.title}`}
+                    </button>
+                  </div>
+                  <PrizeForm
+                    key={e.prize ?? ""}
+                    title={e.title}
+                    prize={e.prize ?? ""}
+                    busy={action.busy !== undefined}
+                    onSave={(prize) => void action.run(e.slug, async () => onChanged(await api.admin.setJamPrize(jam.slug, e.slug, prize)))}
+                  />
+                  <ReasonButton
+                    label={`Take ${e.title} out`}
+                    placeholder="Why, for the maker"
+                    danger
+                    disabled={action.busy !== undefined}
+                    onSubmit={(reason) =>
+                      void action.run(e.slug, async () => onChanged(await api.admin.removeJamEntry(jam.slug, e.slug, reason)))
+                    }
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
       <button
         type="button"
         className="btn small ghost danger"
@@ -140,7 +216,7 @@ function JamEditor({ jam, onChanged }: { jam: AdminJam; onChanged: (jams: AdminJ
             void action.run("delete", async () => onChanged(await api.admin.deleteJam(jam.slug)));
         }}
       >
-        Delete jam
+        Delete Build-Off
       </button>
       <ActionMessages {...action} />
     </details>
@@ -211,7 +287,7 @@ function JamForm({
     });
   };
   return (
-    <form className="form" onSubmit={save} aria-label={isNew ? "New jam" : `Change ${initial.title}`}>
+    <form className="form" onSubmit={save} aria-label={isNew ? "New Build-Off" : `Change ${initial.title}`}>
       {isNew && (
         <label>
           Address, after /jams/ (it can't change later)
@@ -222,7 +298,7 @@ function JamForm({
             maxLength={40}
             pattern="[a-z0-9]+(-[a-z0-9]+)*"
             title="Lowercase letters, digits and single dashes"
-            placeholder="slap-jam-1"
+            placeholder="spring-build-off"
             onChange={(e) => edit({ slug: e.target.value.toLowerCase() })}
           />
         </label>
@@ -232,7 +308,7 @@ function JamForm({
         <input value={d.title} required maxLength={80} onChange={(e) => edit({ title: e.target.value })} />
       </label>
       <label>
-        Theme (hidden until the jam starts)
+        Theme (hidden until the Build-Off starts)
         <input value={d.theme} required maxLength={200} onChange={(e) => edit({ theme: e.target.value })} />
       </label>
       <label>
@@ -265,7 +341,7 @@ function JamForm({
       </label>
       <div className="row-actions">
         <button className="btn small slime" disabled={!dirty || action.busy !== undefined}>
-          {action.busy ? "Saving…" : isNew ? "Make the jam" : "Save"}
+          {action.busy ? "Saving…" : isNew ? "Make the Build-Off" : "Save"}
         </button>
         {onCancel && (
           <button type="button" className="btn small ghost" onClick={onCancel}>

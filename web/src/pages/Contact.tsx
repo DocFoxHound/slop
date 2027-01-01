@@ -6,7 +6,7 @@ import { Link } from "react-router";
 
 import { api } from "../api";
 import { useDocumentTitle, useLoad } from "../hooks";
-import { ErrorState, Loading } from "../components/ui";
+import { DISCORD_URL, ErrorState, ExternalLink, Loading } from "../components/ui";
 
 export function Contact() {
   useDocumentTitle("Contact");
@@ -27,6 +27,10 @@ export function Contact() {
       )}
       <h2>Quicker routes</h2>
       <ul>
+        <li>
+          <b>Community, Build-Offs &amp; feedback:</b> join the{" "}
+          <ExternalLink href={DISCORD_URL}>SLAPorSLOP Discord</ExternalLink>.
+        </li>
         <li>
           <b>Something on SLAPorSLOP breaks the rules or the law:</b> use <b>Report</b> on its page. Reports are tracked, and
           the <Link to="/legal/content">Content Policy</Link> says how they're handled.

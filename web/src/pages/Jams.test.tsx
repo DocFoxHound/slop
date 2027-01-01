@@ -74,18 +74,26 @@ describe("a jam's page", () => {
     expect(screen.getByRole("region", { name: "Your entry" }).textContent).toContain("isn't in the store yet, so it doesn't show here");
   });
 
-  it("asks a visitor to sign in, and comes back here", async () => {
+  it("asks a visitor to sign in, comes back here, and offers an AI agent prompt", async () => {
     session.me = null;
     vi.spyOn(api.jams, "one").mockResolvedValue({ ...jam, mine: null });
     show();
     expect((await screen.findByRole("link", { name: "Sign in" })).getAttribute("href")).toBe("/signin?return_to=/jams/tiny");
+    expect(screen.getByText("Using an AI coding agent? Copy this prompt")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy prompt for your AI agent" })).toBeTruthy();
+  });
+
+  it("links new-app creation with the jam slug so drafts enter automatically", async () => {
+    vi.spyOn(api.jams, "one").mockResolvedValue({ ...jam, mine: { entry: null, can_enter: [] } });
+    show();
+    expect((await screen.findByRole("link", { name: "Add your app" })).getAttribute("href")).toBe("/publish/new?jam=tiny");
   });
 
   it("keeps the theme until it starts", async () => {
     vi.spyOn(api.jams, "one").mockResolvedValue({ ...jam, phase: "upcoming", theme: null });
     show();
     await screen.findByText("The theme is a surprise until it starts.");
-    expect(screen.queryByRole("heading", { name: "Enter the jam" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Enter the Build-Off" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Entries" })).toBeNull();
   });
 });

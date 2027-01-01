@@ -1147,11 +1147,19 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "set_jam_prize",
-        description: "Say what an entry won in a jam; the maker is told. Without a prize, it's taken back.",
+        description: "Say what an entry won in a jam; the maker is told, and the game gets a winner badge. Without a prize, it's taken back.",
         method: Method::PUT,
         path: "/v1/admin/jams/{slug}/entries/{app}",
         properties: || json!({ "slug": s("The jam's address"), "app": s("The entry's app address"), "prize": s("Optional: like First place") }),
         required: &["slug", "app"],
+    },
+    Tool {
+        name: "shortlist_jam_entry",
+        description: "Add or remove a jam entry on staff's private judging shortlist.",
+        method: Method::PUT,
+        path: "/v1/admin/jams/{slug}/entries/{app}/shortlist",
+        properties: || json!({ "slug": s("The jam's address"), "app": s("The entry's app address"), "shortlisted": { "type": "boolean", "description": "true to shortlist, false to remove" } }),
+        required: &["slug", "app", "shortlisted"],
     },
     Tool {
         name: "remove_jam_entry",

@@ -36,8 +36,8 @@ describe("Game jams", () => {
     vi.spyOn(api.admin, "jams").mockResolvedValue([]);
     const create = vi.spyOn(api.admin, "createJam").mockResolvedValue([jam]);
     render(<JamsEditor />, { wrapper: MemoryRouter });
-    await screen.findByText("No jams yet.");
-    fireEvent.click(screen.getByRole("button", { name: "New jam" }));
+    await screen.findByText("No Build-Offs yet.");
+    fireEvent.click(screen.getByRole("button", { name: "New Build-Off" }));
     type(/^Address/, "Tiny");
     type("Name", "Tiny Worlds");
     type(/^Theme/, "One screen only");
@@ -45,7 +45,7 @@ describe("Game jams", () => {
     type(/^Ends/, localInput(jam.ends_at));
     type(/^Prizes/, "$300\n\n $100 ");
     fireEvent.click(screen.getByLabelText("Published: everyone can see it"));
-    fireEvent.click(screen.getByRole("button", { name: "Make the jam" }));
+    fireEvent.click(screen.getByRole("button", { name: "Make the Build-Off" }));
     await screen.findByText("Tiny Worlds");
     expect(create).toHaveBeenCalledWith({
       slug: "tiny",
@@ -95,6 +95,35 @@ describe("Game jams", () => {
     fireEvent.click(screen.getByRole("button", { name: "Give prize" }));
     await waitFor(() => expect((screen.getByLabelText("Prize for Pond") as HTMLInputElement).value).toBe("First"));
     expect((within(form).getByLabelText("Name") as HTMLInputElement).value).toBe("Tinier Worlds");
+  });
+
+  it("shortlists contestants and filters by shortlist and winners", async () => {
+    const two: AdminJam = {
+      ...jam,
+      entries: [
+        { ...jam.entries[0], slug: "pond", title: "Pond", shortlisted: false, prize: null },
+        { ...jam.entries[0], slug: "reef", title: "Reef", shortlisted: true, prize: "1st Place" },
+      ],
+    };
+    vi.spyOn(api.admin, "jams").mockResolvedValue([two]);
+    const shortlist = vi.spyOn(api.admin, "setJamShortlist").mockResolvedValue([
+      {
+        ...two,
+        entries: [
+          { ...two.entries[0], shortlisted: true },
+          two.entries[1],
+        ],
+      },
+    ]);
+    render(<JamsEditor />, { wrapper: MemoryRouter });
+    const btn = await screen.findByRole("button", { name: /Shortlist Pond/ });
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(btn);
+    await waitFor(() => expect(shortlist).toHaveBeenCalledWith("tiny", "pond", true));
+    await screen.findByRole("button", { name: "Shortlisted (2)" });
+    fireEvent.click(screen.getByRole("button", { name: "Winners (1)" }));
+    expect(screen.queryByRole("link", { name: "Pond" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Reef" })).toBeTruthy();
   });
 });
 

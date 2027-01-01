@@ -116,6 +116,7 @@ export function Store() {
           <b>Test server.</b> Automatic scanning isn't running here yet, so uploads are not scanned.
         </p>
       )}
+      <JamNotice />
       {/* What SLAPorSLOP is: for visitors who haven't signed in, and never in the desktop app. A game
           that plays in the browser has nothing to download, so nothing of it is scanned: its claims
           say so (DESIGN A6). */}
@@ -151,8 +152,6 @@ export function Store() {
 
       {/* A visitor's first look; people who are signed in get their own picks first. */}
       {!me && playNow}
-
-      <JamNotice />
 
       {featured.data && <FeaturedCarousel slides={featured.data} />}
 

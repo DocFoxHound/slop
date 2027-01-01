@@ -5,7 +5,7 @@
 
 import { Link } from "react-router";
 
-import type { AppAward, AwardCurrency } from "../api";
+import type { AppAward, AwardCurrency, JamPrize } from "../api";
 
 const MONTHS = [
   "January",
@@ -57,6 +57,26 @@ export function AwardBadges({ awards }: { awards: AppAward[] | undefined }) {
       {more > 0 && (
         <Link to="/awards" className="badge award">
           +{more} more {more === 1 ? "month" : "months"}
+        </Link>
+      )}
+    </>
+  );
+}
+
+/** Game jam winner badges on an app's store page, linking to each jam. */
+export function JamWinnerBadges({ prizes }: { prizes: JamPrize[] | undefined }) {
+  if (!prizes || prizes.length === 0) return null;
+  const more = prizes.length - SHOWN;
+  return (
+    <>
+      {prizes.slice(0, SHOWN).map((p) => (
+        <Link key={`${p.jam_slug}:${p.prize}`} to={`/jams/${p.jam_slug}`} className="badge award">
+          <span aria-hidden="true">🏆</span> {p.prize} · {p.jam_title}
+        </Link>
+      ))}
+      {more > 0 && (
+        <Link to="/jams" className="badge award">
+          +{more} more {more === 1 ? "Build-Off prize" : "Build-Off prizes"}
         </Link>
       )}
     </>

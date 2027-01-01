@@ -80,6 +80,11 @@ export function AppTile({ app, reason }: { app: AppSummary; reason?: string }) {
           <span className="tile-name">{app.title}</span>
         </span>
         {reason && <span className="why">{reason}</span>}
+        {app.jam_prize && !reason?.startsWith("🏆") && (
+          <span className="badge award tile-award">
+            <span aria-hidden="true">🏆</span> {app.jam_prize}
+          </span>
+        )}
         {app.branch_of && <span className="badge neutral community-badge">COMMUNITY</span>}
         {app.made_with_people && (
           <span className="made-with-people" title="Made with creatives hired through People">
@@ -172,6 +177,9 @@ export function Reel({
 }
 
 /** A link that leaves SLAPorSLOP. In the desktop app it opens the system browser. */
+/** The official SLAPorSLOP community Discord invite link. */
+export const DISCORD_URL = "https://discord.gg/A2UcpDTsjx";
+
 export function ExternalLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
   const onClick = (e: MouseEvent) => {
     e.preventDefault();

@@ -22,11 +22,13 @@ describe("storeSection", () => {
     expect(storeSection("/browse/family/all", "", categories)).toBe("family");
   });
 
-  it("puts the other categories and the rest of the store under More", () => {
+  it("puts the other categories and the rest of the store under More, and highlights jams on the bar when active", () => {
     expect(storeSection("/browse/tools", "", categories)).toBe("more");
     expect(storeSection("/browse/learning", "", categories)).toBe("more");
     expect(storeSection("/browse/tools/all", "", categories)).toBe("more");
     for (const p of ["/upcoming", "/made-with-people", "/community", "/teams", "/jams", "/jams/tiny"]) expect(storeSection(p, "", categories)).toBe("more");
+    expect(storeSection("/jams", "", categories, true)).toBe("jams");
+    expect(storeSection("/jams/tiny", "", categories, true)).toBe("jams");
     // "Everything" is search without words.
     expect(storeSection("/search", "", categories)).toBe("more");
     expect(storeSection("/search", "?sort=popular", categories)).toBe("more");

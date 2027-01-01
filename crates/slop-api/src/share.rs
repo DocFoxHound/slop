@@ -115,8 +115,8 @@ const PAGES: &[(&str, &str, &str)] = &[
     ),
     (
         "/jams",
-        "Game jams",
-        "Make something with AI in a few days, put it in the store, and let the players decide what slaps.",
+        "Build-Offs",
+        "Build something with AI, put it in the store, and compete for prizes while players decide what slaps.",
     ),
     (
         "/awards",
@@ -308,7 +308,7 @@ async fn jam_card(state: &AppState, slug: &str) -> sqlx::Result<Option<Card>> {
         // The theme is a surprise until the jam starts (jams.rs).
         let about = if now < starts {
             format!(
-                "A game jam for things made with AI. Starts {}; the theme is announced then.",
+                "A Build-Off for apps and games made with AI. Starts {}; the theme is announced then.",
                 day(starts)
             )
         } else if now < ends {

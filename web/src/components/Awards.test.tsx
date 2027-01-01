@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { AppAward } from "../api";
-import { awardAmount, AwardBadges, awardText, MakerAwardBadge, monthLabel } from "./Awards";
+import { awardAmount, AwardBadges, awardText, JamWinnerBadges, MakerAwardBadge, monthLabel } from "./Awards";
 
 const award = (month: string, amount_minor = 2500, currency: AppAward["currency"] = "usd"): AppAward => ({
   month,
@@ -68,5 +68,23 @@ describe("App of the Month badges", () => {
     );
     const link = screen.getByRole("link", { name: "App of the Month, 5 times" });
     expect(link.getAttribute("href")).toBe("/awards");
+  });
+
+  it("shows game jam winner badges linking to each jam", () => {
+    render(
+      <MemoryRouter>
+        <JamWinnerBadges
+          prizes={[
+            { jam_slug: "spring", jam_title: "Spring AI Jam", prize: "1st Place" },
+            { jam_slug: "winter", jam_title: "Winter Jam", prize: "Best Browser Game" },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    const links = screen.getAllByRole("link");
+    expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
+      ["🏆 1st Place · Spring AI Jam", "/jams/spring"],
+      ["🏆 Best Browser Game · Winter Jam", "/jams/winter"],
+    ]);
   });
 });

@@ -172,6 +172,57 @@ button.chip:disabled { opacity: 0.4; cursor: not-allowed; }
 .invite-notice { border-left: 4px solid var(--slime); }
 .invite-notice h2 { font-size: 1.05rem; margin: 0 0 6px; }
 .invite-notice p { margin: 0 0 6px; }
+/* Flagship Build-Off promo & winners banner on the front page (components/Jams.tsx). */
+.jam-banner {
+  padding: 20px 24px;
+  min-height: 176px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border-color: rgba(163, 230, 53, 0.35);
+  background:
+    linear-gradient(90deg, rgba(13, 16, 21, 0.96) 0%, rgba(13, 16, 21, 0.88) 54%, rgba(13, 16, 21, 0.18) 84%, rgba(13, 16, 21, 0.08) 100%),
+    url("/buildoff-banner.jpg") right center / cover no-repeat;
+}
+.jam-winners-banner {
+  border-left: 4px solid var(--warn);
+  border-color: rgba(251, 191, 36, 0.42);
+  background:
+    linear-gradient(90deg, rgba(13, 16, 21, 0.96) 0%, rgba(13, 16, 21, 0.88) 54%, rgba(13, 16, 21, 0.18) 84%, rgba(13, 16, 21, 0.08) 100%),
+    url("/buildoff-winners.jpg") right center / cover no-repeat;
+}
+.jam-banner > * { max-width: 64%; }
+.jam-banner-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.jam-banner h2 { font-size: 1.25rem; margin: 0 0 6px; }
+.jam-banner p { margin: 0 0 10px; }
+.jam-banner-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.jam-winners-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+@media (max-width: 720px) {
+  .jam-banner,
+  .jam-winners-banner {
+    min-height: 0;
+    padding: 16px;
+    background-position: right center;
+  }
+  .jam-banner {
+    background:
+      linear-gradient(180deg, rgba(13, 16, 21, 0.88), rgba(13, 16, 21, 0.84)),
+      url("/buildoff-banner.jpg") right center / cover no-repeat;
+  }
+  .jam-winners-banner {
+    background:
+      linear-gradient(180deg, rgba(13, 16, 21, 0.88), rgba(13, 16, 21, 0.84)),
+      url("/buildoff-winners.jpg") right center / cover no-repeat;
+  }
+  .jam-banner > * { max-width: 100%; }
+}
+.tile-award { align-self: flex-start; margin: 2px 0; }
+.jam-filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.jam-admin-entries { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.jam-admin-entry { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); display: flex; flex-direction: column; gap: 6px; }
+.jam-admin-entry.shortlisted { border-color: rgba(251, 191, 36, 0.45); }
+.jam-admin-entry-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.btn.shortlisted { border-color: rgba(251, 191, 36, 0.55); color: var(--warn); background: rgba(251, 191, 36, 0.12); }
 .invite-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; }
 .invite-form label { flex: 0 1 260px; }
 .invite-form .form-error { flex-basis: 100%; margin: 0; }
@@ -636,12 +687,16 @@ main .muted a:not(.btn):not(.chip), main .empty-state a:not(.btn):not(.chip), ma
 .form .choice-list label.check { align-items: flex-start; }
 .form .choice-list label.check input { margin-top: 2px; flex: none; }
 .download-btn { flex: none; margin-left: -8px; }
+.discord-btn { flex: none; }
 .download-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 18px 0; }
 .download-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .download-card h2 { font-size: 17px; margin: 0; }
 .download-card p { margin: 0; flex: 1; }
 .download-card.yours { border-color: var(--slime); }
 .download-note { display: block; white-space: normal; overflow-wrap: anywhere; font-size: 11.5px; padding: 6px 8px; }
+@media (max-width: 780px) {
+  .discord-btn { display: none; }
+}
 @media (max-width: 600px) {
   .download-btn { margin-left: 0; }
 }
@@ -1950,7 +2005,8 @@ label.check.news-switch input { flex: none; width: 18px; height: 18px; margin: 0
 .settings-list .fold-body > p { margin: 0; }
 .fold.form { display: block; }
 .settings-list { display: grid; gap: 10px; max-width: 860px; }
-.explain > summary { cursor: pointer; color: var(--muted); width: fit-content; }
+.explain > summary { cursor: pointer; color: var(--muted); width: fit-content; padding: 4px 0; }
+#enter > .explain { margin-top: 10px; }
 .explain > summary:hover { color: var(--text); }
 .explain p { margin: 8px 0 0; }
 .explain > .steps, .explain > .panel, .explain > .kv, .explain > .maker-main { margin-top: 12px; }

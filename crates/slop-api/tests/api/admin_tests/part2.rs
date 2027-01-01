@@ -1134,6 +1134,12 @@ fn tool_cases(ids: &ToolIds) -> Vec<(&'static str, Value, &'static str, &'static
             &["slug", "app"],
         ),
         (
+            "shortlist_jam_entry",
+            json!({ "slug": "tiny", "app": "game", "shortlisted": true }),
+            "review",
+            &["slug", "app"],
+        ),
+        (
             "remove_jam_entry",
             json!({ "slug": "tiny", "app": "game", "reason": "Not new work." }),
             "review",

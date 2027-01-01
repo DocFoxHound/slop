@@ -56,9 +56,34 @@ pub fn routes() -> Router<AppState> {
         .route("/admin/jams/{slug}", put(update).delete(remove))
         .route("/admin/jams/{slug}/entries/{app}", put(set_prize))
         .route(
+            "/admin/jams/{slug}/entries/{app}/shortlist",
+            put(set_shortlist),
+        )
+        .route(
             "/admin/jams/{slug}/entries/{app}/remove",
             post(remove_entry),
         )
+}
+
+/// A prize an app won in a published game jam, shown as a badge on its store page (`AppDetail.jam_prizes`).
+#[derive(Serialize, sqlx::FromRow)]
+pub struct JamPrize {
+    pub jam_slug: String,
+    pub jam_title: String,
+    pub prize: String,
+}
+
+/// The prizes an app won in published jams, newest jam first.
+pub async fn prizes_of_app(db: &sqlx::PgPool, app_id: Uuid) -> sqlx::Result<Vec<JamPrize>> {
+    sqlx::query_as(
+        "select j.slug as jam_slug, j.title as jam_title, e.prize
+         from jam_entries e join jams j on j.id = e.jam_id
+         where e.app_id = $1 and e.gone_at is null and e.prize is not null and j.published
+         order by j.ends_at desc, j.slug",
+    )
+    .bind(app_id)
+    .fetch_all(db)
+    .await
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -111,6 +136,14 @@ async fn published(conn: &mut sqlx::PgConnection, slug: &str) -> ApiResult<Jam> 
 // ---------------------------------------------------------------------------------------------
 // What everyone sees
 
+/// A prize winner in a jam, for the front-page winners banner and jam list.
+#[derive(Serialize, sqlx::FromRow)]
+struct JamWinnerSummary {
+    slug: String,
+    title: String,
+    prize: String,
+}
+
 #[derive(Serialize)]
 struct JamSummary {
     slug: String,
@@ -125,10 +158,12 @@ struct JamSummary {
     /// Entries in the store.
     entries: i64,
     prizes: Vec<String>,
+    /// Visible entries in the store that won a prize in this jam.
+    winners: Vec<JamWinnerSummary>,
 }
 
 impl JamSummary {
-    fn new(jam: &Jam, entries: i64) -> Self {
+    fn new(jam: &Jam, entries: i64, winners: Vec<JamWinnerSummary>) -> Self {
         let phase = phase(jam.starts_at, jam.ends_at);
         Self {
             slug: jam.slug.clone(),
@@ -139,6 +174,7 @@ impl JamSummary {
             ends_at: jam.ends_at,
             entries,
             prizes: jam.prizes.clone(),
+            winners,
         }
     }
 }
@@ -183,7 +219,11 @@ async fn list(
         let mut qb = QueryBuilder::new("select count(*) from apps a");
         push_entries(&mut qb, &state, policy, jam.id);
         let entries: i64 = qb.build_query_scalar().fetch_one(&state.db).await?;
-        jams.push(JamSummary::new(jam, entries));
+        let mut wq = QueryBuilder::new("select a.slug, a.title, e.prize from apps a");
+        push_entries(&mut wq, &state, policy, jam.id);
+        wq.push(" and e.prize is not null order by e.entered_at limit 10");
+        let winners: Vec<JamWinnerSummary> = wq.build_query_as().fetch_all(&state.db).await?;
+        jams.push(JamSummary::new(jam, entries, winners));
     }
     Ok(Json(Jams { jams }))
 }
@@ -285,8 +325,19 @@ async fn page(
         Some(user) => Some(load_mine(&mut conn, &jam, user.id).await?),
         None => None,
     };
+    let winners = apps
+        .iter()
+        .filter_map(|e| {
+            e.prize.as_ref().map(|prize| JamWinnerSummary {
+                slug: e.app.slug.clone(),
+                title: e.app.title.clone(),
+                prize: prize.clone(),
+            })
+        })
+        .take(10)
+        .collect();
     Ok(Json(JamPage {
-        jam: JamSummary::new(&jam, apps.len() as i64),
+        jam: JamSummary::new(&jam, apps.len() as i64, winners),
         about: jam.about,
         rules: jam.rules,
         skip_wait: jam.skip_wait,
@@ -380,7 +431,7 @@ async fn enter(
     }
     sqlx::query(
         "insert into jam_entries (jam_id, app_id) values ($1, $2)
-         on conflict (jam_id, app_id) do update set gone_at = null, gone_by = null, entered_at = now()",
+         on conflict (jam_id, app_id) do update set gone_at = null, gone_by = null, shortlisted_at = null, shortlisted_by = null, entered_at = now()",
     )
     .bind(jam.id)
     .bind(app_id)
@@ -401,7 +452,7 @@ async fn leave(
     let mut tx = state.db.begin().await?;
     let jam = running(&mut tx, &user, &slug).await?;
     sqlx::query(
-        "update jam_entries e set gone_at = now(), gone_by = 'maker', prize = null
+        "update jam_entries e set gone_at = now(), gone_by = 'maker', prize = null, shortlisted_at = null, shortlisted_by = null
          from apps a where a.id = e.app_id and a.maker_id = $2 and e.jam_id = $1 and e.gone_at is null",
     )
     .bind(jam.id)
@@ -422,8 +473,14 @@ struct AdminEntry {
     maker_id: Uuid,
     maker: String,
     in_store: bool,
+    plays_in_browser: bool,
+    vote_count: i64,
+    not_slop_percent: Option<i32>,
     #[serde(with = "time::serde::rfc3339")]
     entered_at: OffsetDateTime,
+    shortlisted: bool,
+    #[serde(with = "time::serde::rfc3339::option")]
+    shortlisted_at: Option<OffsetDateTime>,
     prize: Option<String>,
 }
 
@@ -460,11 +517,17 @@ async fn load_admin(state: &AppState) -> ApiResult<Json<AdminJams>> {
     for j in rows {
         let entries = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "select a.slug, a.title, u.id as maker_id, u.display_name as maker, {IN_STORE} as in_store,
-                    e.entered_at, e.prize
+                    'browser' = any(a.platforms) as plays_in_browser,
+                    (select count(*) from votes v where v.app_id = a.id) as vote_count,
+                    (select case when count(*) >= $2 and sum(v.weight) > 0
+                                 then round(100 * coalesce(sum(v.weight) filter (where v.vote = 1), 0) / sum(v.weight))::int4 end
+                     from votes v where v.app_id = a.id) as not_slop_percent,
+                    e.entered_at, e.shortlisted_at is not null as shortlisted, e.shortlisted_at, e.prize
              from jam_entries e join apps a on a.id = e.app_id join users u on u.id = a.maker_id
              where e.jam_id = $1 and e.gone_at is null order by e.entered_at"
         )))
         .bind(j.id)
+        .bind(crate::votes::MIN_VOTES)
         .fetch_all(&state.db)
         .await?;
         jams.push(AdminJam {
@@ -688,14 +751,14 @@ async fn remove(
     load_admin(&state).await
 }
 
-/// An entry in the jam, held: (jam title, app, its title, maker, prize).
+/// An entry in the jam, held: (jam, jam title, app, its title, maker, prize, shortlisted).
 async fn entry(
     tx: &mut sqlx::PgConnection,
     slug: &str,
     app: &str,
-) -> ApiResult<(Uuid, String, Uuid, String, Uuid, Option<String>)> {
+) -> ApiResult<(Uuid, String, Uuid, String, Uuid, Option<String>, bool)> {
     sqlx::query_as(
-        "select j.id, j.title, a.id, a.title, a.maker_id, e.prize
+        "select j.id, j.title, a.id, a.title, a.maker_id, e.prize, e.shortlisted_at is not null
          from jam_entries e join jams j on j.id = e.jam_id join apps a on a.id = e.app_id
          where j.slug = $1 and a.slug = $2 and e.gone_at is null for update of e",
     )
@@ -704,6 +767,53 @@ async fn entry(
     .fetch_optional(tx)
     .await?
     .ok_or(ApiError::NotFound)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShortlistBody {
+    shortlisted: bool,
+}
+
+/// Staff add or remove an entry from the jam's private judging shortlist.
+async fn set_shortlist(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    Path((slug, app)): Path<(String, String)>,
+    Json(b): Json<ShortlistBody>,
+) -> ApiResult<Json<AdminJams>> {
+    admin.need(Perm::Review)?;
+    let mut tx = state.db.begin().await?;
+    let (jam_id, _, app_id, _, _, _, before) = entry(&mut tx, &slug, &app).await?;
+    if before != b.shortlisted {
+        sqlx::query(
+            "update jam_entries
+             set shortlisted_at = case when $3 then coalesce(shortlisted_at, now()) end,
+                 shortlisted_by = case when $3 then $4 end
+             where jam_id = $1 and app_id = $2",
+        )
+        .bind(jam_id)
+        .bind(app_id)
+        .bind(b.shortlisted)
+        .bind(admin.user_id)
+        .execute(&mut *tx)
+        .await?;
+        admin::audit(
+            &mut tx,
+            &admin.actor,
+            if b.shortlisted {
+                "jam.shortlist"
+            } else {
+                "jam.unshortlist"
+            },
+            &app,
+            json!({ "jam": slug }),
+        )
+        .await
+        .map_err(ApiError::Internal)?;
+    }
+    tx.commit().await?;
+    load_admin(&state).await
 }
 
 #[derive(Deserialize)]
@@ -726,7 +836,7 @@ async fn set_prize(
     }
     let prize = (!prize.is_empty()).then_some(prize);
     let mut tx = state.db.begin().await?;
-    let (jam_id, jam, app_id, title, maker, before) = entry(&mut tx, &slug, &app).await?;
+    let (jam_id, jam, app_id, title, maker, before, _) = entry(&mut tx, &slug, &app).await?;
     if before != prize {
         sqlx::query("update jam_entries set prize = $3 where jam_id = $1 and app_id = $2")
             .bind(jam_id)
@@ -780,9 +890,9 @@ async fn remove_entry(
     admin.need(Perm::Review)?;
     let reason = validate_text("reason", &b.reason, 1000, false)?;
     let mut tx = state.db.begin().await?;
-    let (jam_id, jam, app_id, title, maker, _) = entry(&mut tx, &slug, &app).await?;
+    let (jam_id, jam, app_id, title, maker, _, _) = entry(&mut tx, &slug, &app).await?;
     sqlx::query(
-        "update jam_entries set gone_at = now(), gone_by = 'staff', prize = null where jam_id = $1 and app_id = $2",
+        "update jam_entries set gone_at = now(), gone_by = 'staff', prize = null, shortlisted_at = null, shortlisted_by = null where jam_id = $1 and app_id = $2",
     )
     .bind(jam_id)
     .bind(app_id)

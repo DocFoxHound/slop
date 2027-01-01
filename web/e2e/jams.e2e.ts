@@ -45,9 +45,9 @@ test("staff run a jam, a maker enters it, and players find the entry", async ({ 
   const admin = await newPage(browser);
   await signIn(admin, "admin");
   await admin.goto("/admin?tab=store");
-  const jams = admin.locator("details").filter({ hasText: "Game jams" }).first();
-  await jams.getByRole("button", { name: "New jam" }).click();
-  const form = jams.getByRole("form", { name: "New jam" });
+  const jams = admin.locator("details").filter({ hasText: "Build-Offs" }).first();
+  await jams.getByRole("button", { name: "New Build-Off" }).click();
+  const form = jams.getByRole("form", { name: "New Build-Off" });
   await form.getByLabel(/^Address/).fill(jam);
   await form.getByLabel("Name").fill(`Tiny Worlds ${t}`);
   await form.getByLabel(/^Theme/).fill("One screen only");
@@ -56,14 +56,14 @@ test("staff run a jam, a maker enters it, and players find the entry", async ({ 
   await form.getByLabel(/^Prizes/).fill("$300\n$100");
   await form.getByLabel("Published: everyone can see it").check();
   await axe(admin);
-  await form.getByRole("button", { name: "Make the jam" }).click();
+  await form.getByRole("button", { name: "Make the Build-Off" }).click();
   await expect(jams.getByText("0 entries")).toBeVisible();
 
   // The maker enters a draft from its Overview.
   const maker = await newPage(browser);
   await signIn(maker, MAKER);
   await maker.goto(`/publish/${app}/manage`);
-  const panel = maker.getByRole("region", { name: `Game jam: Tiny Worlds ${t}` });
+  const panel = maker.getByRole("region", { name: `Build-Off: Tiny Worlds ${t}` });
   await panel.getByRole("button", { name: "Enter this app" }).click();
   await expect(panel).toContainText("This app is your entry. It shows among the entries once it's in the store.");
   await axe(maker);
@@ -74,11 +74,11 @@ test("staff run a jam, a maker enters it, and players find the entry", async ({ 
 
   // It isn't on the jam's page until it's in the store.
   await page.goto("/");
-  await page.getByRole("region", { name: /^Game jam on now/ }).getByRole("link", { name: `Tiny Worlds ${t}` }).click();
+  await page.getByRole("region", { name: /^Build-Off on now/ }).getByRole("link", { name: `Tiny Worlds ${t}` }).click();
   await expect(page).toHaveURL(new RegExp(`/jams/${jam}$`));
   await expect(page).toHaveTitle(new RegExp(`^Tiny Worlds ${t} · SLAPorSLOP`));
   await expect(page.getByText("No entries in the store yet.")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Enter the jam" }).getByRole("link", { name: "Sign in" })).toHaveAttribute(
+  await expect(page.getByRole("region", { name: "Enter the Build-Off" }).getByRole("link", { name: "Sign in" })).toHaveAttribute(
     "href",
     `/signin?return_to=/jams/${jam}`,
   );
@@ -113,7 +113,7 @@ test("a link we hand out counts who opened it, and leaves the address clean", as
   await page.goto(`/jams?from=${link}`);
   expect((await counted).status()).toBe(204);
   await expect(page).toHaveURL(/\/jams$/);
-  await expect(page.getByRole("heading", { name: "Game jams", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Build-Offs", level: 1 })).toBeVisible();
 
   await admin.reload();
   await expect(row.getByRole("cell").nth(1)).toHaveText("1");

@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Game jams (crates/slop-api/src/jams.rs): the list, and a jam's own page with its theme, dates,
-// prizes and rules, entering, and the entries ranked by their rating. The theme stays hidden until
-// the jam starts.
+// prizes and rules, entering, and the entries (prize winners first, then by rating). The theme
+// stays hidden until the jam starts.
 
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 
 import { api, type JamPage as Jam, type JamSummary } from "../api";
-import { entriesText, jamWhen, JamSaid, useJamEntry } from "../components/Jams";
+import { CopyLine, siteAddress } from "../components/CopyLine";
+import { Explain } from "../components/Fold";
+import { daysLeft, entriesText, jamWhen, JamSaid, useJamEntry } from "../components/Jams";
 import { StoreFrame } from "../components/StoreNav";
 import { AppTile, ErrorState, Loading, SectionHeader } from "../components/ui";
 import { useDocumentTitle, useLoad } from "../hooks";
@@ -16,20 +18,24 @@ import { useSession } from "../session";
 const PHASES: Array<[JamSummary["phase"], string]> = [
   ["running", "On now"],
   ["upcoming", "Coming up"],
-  ["ended", "Past jams"],
+  ["ended", "Past Build-Offs"],
 ];
 
+export function jamAgentPrompt(origin: string, slug: string): string {
+  return `Read ${origin}/publishing.md (or connect to ${origin}/mcp), check my repository, prepare my store page and release, and guide me to enter the Build-Off at ${origin}/jams/${slug}.`;
+}
+
 export function Jams() {
-  useDocumentTitle("Game jams");
+  useDocumentTitle("Build-Offs");
   const jams = useLoad(() => api.jams.list(), []);
   return (
     <StoreFrame sidebar>
       <div className="crumbs">
         <Link to="/">Store</Link> › Discover
       </div>
-      <h1 className="page-title">Game jams</h1>
+      <h1 className="page-title">Build-Offs</h1>
       <p className="muted">
-        SLAPorSLOP sets a theme and a deadline, makers build something new, and players decide with their votes.
+        SLAPorSLOP runs themed Build-Offs with judged prizes, alongside community Slaps / Slop ratings from players.
       </p>
       {jams.error ? (
         <ErrorState error={jams.error} onRetry={jams.reload} />
@@ -37,7 +43,7 @@ export function Jams() {
         <Loading />
       ) : jams.data.length === 0 ? (
         <div className="empty-state">
-          No jams yet. Until there's one, <Link to="/publish">publish what you're making</Link>.
+          No Build-Offs yet. Until there's one, <Link to="/publish">publish what you're making</Link>.
         </div>
       ) : (
         PHASES.map(([phase, name]) => {
@@ -67,6 +73,15 @@ export function Jams() {
                       {phase !== "upcoming" && ` · ${entriesText(j.entries)}`}
                       {j.prizes.length > 0 && ` · First prize: ${j.prizes[0]}`}
                     </p>
+                    {j.winners && j.winners.length > 0 && (
+                      <div className="jam-winners-row">
+                        {j.winners.slice(0, 4).map((w) => (
+                          <Link key={w.slug} to={`/app/${w.slug}`} className="badge award">
+                            <span aria-hidden="true">🏆</span> {w.title} · {w.prize}
+                          </Link>
+                        ))}
+                      </div>
+                    )}
                   </article>
                 ))}
               </section>
@@ -90,11 +105,12 @@ export function JamPage() {
     setChanged(undefined);
   }
   const jam = changed ?? loaded.data;
-  useDocumentTitle(jam?.title ?? "Game jams");
+  useDocumentTitle(jam?.title ?? "Build-Offs");
+  const remaining = jam?.phase === "running" ? daysLeft(jam.ends_at) : null;
   return (
     <StoreFrame sidebar>
       <div className="crumbs">
-        <Link to="/">Store</Link> › <Link to="/jams">Game jams</Link>
+        <Link to="/">Store</Link> › <Link to="/jams">Build-Offs</Link>
       </div>
       {loaded.error ? (
         <ErrorState error={loaded.error} onRetry={loaded.reload} />
@@ -113,8 +129,8 @@ export function JamPage() {
             )}
           </p>
           <p className="muted">
-            {jam.phase === "upcoming" ? `${jamWhen(jam)} and ends ${jamWhen({ ...jam, phase: "running" }).slice(5)}` : jamWhen(jam)}. Times are
-            in your own time zone.
+            {jam.phase === "upcoming" ? `${jamWhen(jam)} and ends ${jamWhen({ ...jam, phase: "running" }).slice(5)}` : jamWhen(jam)}
+            {remaining !== null && ` (${remaining} ${remaining === 1 ? "day" : "days"} left)`}. Times are in your own time zone.
           </p>
           <EnterPanel jam={jam} signedIn={!!me} onChanged={setChanged} />
           {jam.about && (
@@ -142,15 +158,19 @@ export function JamPage() {
               Rules
             </h2>
             <ul>
-              <li>Enter something new: an app that wasn't in the store before the jam started.</li>
-              <li>One entry per maker. You can change it until the jam ends.</li>
+              <li>Enter something new: an app or game that wasn't in the store before the Build-Off started.</li>
+              <li>One entry per maker. You can change it until the Build-Off ends.</li>
               <li>Entries are ordinary store pages, open source and checked like any other. Only those in the store show here.</li>
+              <li>Prizes are judged by SLAPorSLOP and awarded with a winner badge on the app's store page; players also rate entries Slaps or Slop.</li>
             </ul>
             {jam.rules && <p className="pre-wrap">{jam.rules}</p>}
           </section>
           {jam.phase !== "upcoming" && (
-            <section aria-label="Entries">
-              <SectionHeader title="Entries" sub="Prize winners first, then the most Slaps. A rating shows from 5 votes." />
+            <section id="entries" aria-label="Entries">
+              <SectionHeader
+                title="Entries"
+                sub="Prize winners first, then the most Slaps. Prizes are judged by SLAPorSLOP; ratings show from 5 player votes."
+              />
               {jam.apps.length === 0 ? (
                 <div className="empty-state">
                   {jam.phase === "running" ? "No entries in the store yet." : "No entries made it to the store."}
@@ -179,13 +199,14 @@ function EnterPanel({ jam, signedIn, onChanged }: { jam: Jam; signedIn: boolean;
   const running = jam.phase === "running";
   if (!running && !entered) return null;
   const chosen = mine?.can_enter.find((a) => a.slug === app) ?? mine?.can_enter[0];
+  const newAppPath = `/publish/new?jam=${encodeURIComponent(jam.slug)}`;
   const enter = (e: FormEvent) => {
     e.preventDefault();
     if (chosen) void entry.enter(chosen.slug, chosen.title);
   };
   return (
-    <section className="panel panel-pad" aria-labelledby="jam-enter">
-      <h2 id="jam-enter">{entered ? "Your entry" : "Enter the jam"}</h2>
+    <section id="enter" className="panel panel-pad" aria-labelledby="jam-enter">
+      <h2 id="jam-enter">{entered ? "Your entry" : "Enter the Build-Off"}</h2>
       {entered ? (
         <>
           <p>
@@ -205,14 +226,24 @@ function EnterPanel({ jam, signedIn, onChanged }: { jam: Jam; signedIn: boolean;
           </p>
           {running && (
             <button type="button" className="btn small" disabled={entry.busy} onClick={() => void entry.leave()}>
-              {entry.busy ? "Taking it out…" : "Take it out of the jam"}
+              {entry.busy ? "Taking it out…" : "Take it out of the Build-Off"}
             </button>
           )}
         </>
       ) : !signedIn || !mine ? (
-        <p>
-          <Link to={`/signin?return_to=/jams/${jam.slug}`}>Sign in</Link> to enter.
-        </p>
+        <>
+          <p className="muted">
+            Open-source browser games and Windows/Linux apps made with AI are welcome. Browser games take a few minutes to list.
+          </p>
+          <div className="row-actions">
+            <Link className="btn slime" to={`/signin?return_to=/jams/${jam.slug}`}>
+              Sign in
+            </Link>
+            <Link className="btn" to="/publish/guide">
+              How publishing works
+            </Link>
+          </div>
+        </>
       ) : chosen ? (
         <form className="form" onSubmit={enter}>
           <label>
@@ -233,18 +264,24 @@ function EnterPanel({ jam, signedIn, onChanged }: { jam: Jam; signedIn: boolean;
             <button type="submit" className="btn small slime" disabled={entry.busy}>
               {entry.busy ? "Entering…" : "Enter"}
             </button>
-            <Link to="/publish/new" className="btn small ghost">
+            <Link to={newAppPath} className="btn small ghost">
               Add another app
             </Link>
           </div>
         </form>
       ) : (
         <>
-          <p>You have nothing new to enter yet. Add what you're making as a draft, then enter it here.</p>
-          <Link to="/publish/new" className="btn small slime">
+          <p>You have nothing new to enter yet. Add what you're making as a draft, and we'll enter it in this Build-Off automatically.</p>
+          <Link to={newAppPath} className="btn small slime">
             Add your app
           </Link>
         </>
+      )}
+      {running && !entered && (
+        <Explain summary="Using an AI coding agent? Copy this prompt">
+          <p>Give this to Claude Code, Cursor, Gemini CLI or any coding agent to set up your repository and store page:</p>
+          <CopyLine text={jamAgentPrompt(siteAddress(), jam.slug)} label="Copy prompt for your AI agent" />
+        </Explain>
       )}
       <JamSaid said={entry.said} error={entry.error} />
     </section>

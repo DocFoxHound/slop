@@ -273,7 +273,10 @@ pub(crate) fn push_summary_columns_with(
     .push(") end as stage_deadline, ")
     .push(format!(
         "case when {RELEASE_DATE_SHOWN} then to_char(a.release_date, 'YYYY-MM-DD') end as release_date,
-         case when {RELEASE_DATE_SHOWN} then a.release_date_precision end as release_date_precision"
+         case when {RELEASE_DATE_SHOWN} then a.release_date_precision end as release_date_precision,
+         (select e.prize from jam_entries e join jams j on j.id = e.jam_id
+          where e.app_id = a.id and e.gone_at is null and e.prize is not null and j.published
+          order by j.ends_at desc, j.slug limit 1) as jam_prize"
     ))
     .push(extra)
     .push(" from apps a");
@@ -367,6 +370,9 @@ pub struct AppSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[sqlx(skip)]
     pub release_date_passed: Option<bool>,
+    /// The newest published jam prize this app won, for store tile winner badges (jams.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jam_prize: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     updated_at: OffsetDateTime,
 }
@@ -1080,6 +1086,8 @@ struct AppDetail {
     demo: Option<serde_json::Value>,
     /// Its App of the Month awards, newest first (awards.rs).
     awards: Vec<crate::awards::AppAward>,
+    /// Prizes won in published game jams, newest jam first (jams.rs).
+    jam_prizes: Vec<crate::jams::JamPrize>,
 }
 
 #[derive(Serialize)]
@@ -1290,6 +1298,7 @@ async fn load_detail(
         accessibility: extra.accessibility,
         bug_reports: extra.bug_reports,
         awards: crate::awards::of_app(&state.db, extra.id).await?,
+        jam_prizes: crate::jams::prizes_of_app(&state.db, extra.id).await?,
         // A browser game is already played in the browser: it never has a demo (demos.rs).
         demo: match crate::demos::play_link(state, slug).filter(|_| !in_browser) {
             Some(url) => sqlx::query_scalar::<_, OffsetDateTime>(

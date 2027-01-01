@@ -36,19 +36,51 @@ const page: JamPage = {
 };
 
 describe("the front page's jam notice", () => {
-  it("announces the running jam, or one starting within two weeks", () => {
+  it("announces the running jam, one starting within two weeks, or recent winners", () => {
+    const endedWithWinners: JamSummary = {
+      ...running,
+      slug: "past",
+      title: "Past Jam",
+      phase: "ended",
+      ends_at: "2027-01-09T12:00:00Z",
+      winners: [{ slug: "pond", title: "Pond", prize: "1st Place" }],
+    };
     expect(jamToAnnounce([running, upcoming])).toBe(running);
     expect(jamToAnnounce([upcoming], Date.parse("2027-01-20T12:00:00Z"))).toBe(upcoming);
     expect(jamToAnnounce([upcoming], Date.parse("2027-01-10T12:00:00Z"))).toBeUndefined();
-    expect(jamToAnnounce([{ ...running, phase: "ended" }])).toBeUndefined();
+    expect(jamToAnnounce([{ ...running, phase: "ended", winners: [] }])).toBeUndefined();
+    expect(jamToAnnounce([endedWithWinners], Date.parse("2027-01-20T12:00:00Z"))).toBe(endedWithWinners);
+    expect(jamToAnnounce([endedWithWinners], Date.parse("2027-03-01T12:00:00Z"))).toBeUndefined();
   });
 
-  it("says the theme and when it ends", async () => {
+  it("shows prizes, theme, end date and entry CTAs for a running Build-Off", async () => {
     vi.spyOn(api.jams, "list").mockResolvedValue([running]);
     render(<JamNotice />, { wrapper: MemoryRouter });
-    const notice = await screen.findByRole("region", { name: "Game jam on now: Tiny Worlds" });
+    const notice = await screen.findByRole("region", { name: "Build-Off on now: Tiny Worlds" });
+    expect(notice.textContent).toContain("Top prize: $300 · 2 prizes");
     expect(notice.textContent).toContain(`The theme is One screen only. Ends ${waitUntil(running.ends_at)}. 2 entries so far`);
     expect(screen.getByRole("link", { name: "Tiny Worlds" }).getAttribute("href")).toBe("/jams/tiny");
+    expect(screen.getByRole("link", { name: "Enter the Build-Off" }).getAttribute("href")).toBe("/jams/tiny#enter");
+    expect(screen.getByRole("link", { name: "Play entries (2)" }).getAttribute("href")).toBe("/jams/tiny#entries");
+  });
+
+  it("shows a winners banner for a recently ended Build-Off with prizes", async () => {
+    const recentEnd = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    vi.spyOn(api.jams, "list").mockResolvedValue([
+      {
+        ...running,
+        slug: "spring",
+        title: "Spring Build-Off",
+        phase: "ended",
+        ends_at: recentEnd,
+        winners: [{ slug: "pond", title: "Pond", prize: "1st Place" }],
+      },
+    ]);
+    render(<JamNotice />, { wrapper: MemoryRouter });
+    const notice = await screen.findByRole("region", { name: "Build-Off winners: Spring Build-Off" });
+    expect(notice.textContent).toContain("BUILD-OFF WINNERS");
+    expect(screen.getByRole("link", { name: /Pond · 1st Place/ }).getAttribute("href")).toBe("/app/pond");
+    expect(screen.getByRole("link", { name: "See all entries" }).getAttribute("href")).toBe("/jams/spring");
   });
 });
 
@@ -71,7 +103,7 @@ describe("a jam on an app's Manage page", () => {
     expect(told).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("region").textContent).toContain("shows among the entries once it's in the store. Entries don't wait");
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("status")));
-    fireEvent.click(screen.getByRole("button", { name: "Take it out of the jam" }));
+    fireEvent.click(screen.getByRole("button", { name: "Take it out of the Build-Off" }));
     await screen.findByRole("button", { name: "Enter this app" });
     window.removeEventListener("slop:new-app-limit", told);
   });

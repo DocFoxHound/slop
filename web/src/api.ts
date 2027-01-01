@@ -234,6 +234,8 @@ export interface AppSummary {
   release_date_precision?: ReleasePrecision | null;
   /** The maker's own views only: the release date has passed; players no longer see it. */
   release_date_passed?: boolean;
+  /** The newest published game jam prize this app won, for winner badges on store tiles. */
+  jam_prize?: string | null;
   updated_at: string;
 }
 
@@ -950,6 +952,8 @@ export interface AppDetail extends AppSummary {
   demo: { url: string; ends_at: string } | null;
   /** Its App of the Month awards, newest first (crates/slop-api/src/awards.rs). */
   awards: AppAward[];
+  /** Prizes won in published game jams, newest jam first (crates/slop-api/src/jams.rs). */
+  jam_prizes?: JamPrize[];
   /** ...but the check of its newest release found saves elsewhere: players aren't told it works. */
   sandbox_mismatch: boolean;
   /** Sandbox mode is suggested: it goes online (servers SLAPorSLOP can't check). */
@@ -2544,6 +2548,20 @@ export interface ProfileEdit {
   reason: string;
 }
 
+/** A game jam prize won by an app, shown as a badge on its store page (crates/slop-api/src/jams.rs). */
+export interface JamPrize {
+  jam_slug: string;
+  jam_title: string;
+  prize: string;
+}
+
+/** A prize winner listed in a jam's summary (for the front-page winners banner). */
+export interface JamWinnerSummary {
+  slug: string;
+  title: string;
+  prize: string;
+}
+
 /** A game jam (crates/slop-api/src/jams.rs). */
 export interface JamSummary {
   slug: string;
@@ -2557,6 +2575,8 @@ export interface JamSummary {
   entries: number;
   /** The first prize first. */
   prizes: string[];
+  /** Visible entries in the store that won a prize in this jam. */
+  winners?: JamWinnerSummary[];
 }
 
 /** One of the maker's own apps: `in_store` means it shows among a jam's entries. */
@@ -2599,7 +2619,12 @@ export interface AdminJam extends JamBody {
     maker_id: string;
     maker: string;
     in_store: boolean;
+    plays_in_browser?: boolean;
+    vote_count?: number;
+    not_slop_percent?: number | null;
     entered_at: string;
+    shortlisted?: boolean;
+    shortlisted_at?: string | null;
     prize: string | null;
   }>;
 }
@@ -4115,6 +4140,13 @@ export const api = {
         "PUT",
         `/v1/admin/jams/${encodeURIComponent(slug)}/entries/${encodeURIComponent(app)}`,
         { prize },
+      ).then((r) => r.jams),
+    /** Adds or removes an entry on staff's private judging shortlist. */
+    setJamShortlist: (slug: string, app: string, shortlisted: boolean) =>
+      request<{ jams: AdminJam[] }>(
+        "PUT",
+        `/v1/admin/jams/${encodeURIComponent(slug)}/entries/${encodeURIComponent(app)}/shortlist`,
+        { shortlisted },
       ).then((r) => r.jams),
     /** The maker is told why, and it can't enter this jam again. */
     removeJamEntry: (slug: string, app: string, reason: string) =>

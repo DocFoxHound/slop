@@ -5,7 +5,7 @@
 // sent as its first release once the draft is made.
 
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import {
   api,
@@ -259,9 +259,12 @@ function slugify(title: string): string {
 /** /publish/new creates a draft; /publish/:slug edits one. */
 export function AppEditor() {
   const { slug } = useParams();
+  const [searchParams] = useSearchParams();
+  const jamSlug = !slug ? searchParams.get("jam")?.trim() || undefined : undefined;
   const { me } = useSession();
   const existing = useLoad(() => (slug && me ? api.app(slug) : Promise.resolve(undefined)), [slug, me?.id]);
   const categories = useLoad(() => api.categories(), []);
+  const jam = useLoad(() => (jamSlug ? api.jams.one(jamSlug).catch(() => undefined) : Promise.resolve(undefined)), [jamSlug]);
   useDocumentTitle(slug ? "Edit app" : "New app");
   // A new app's store page prepared by the person's AI assistant (handoff.ts): kept through
   // signing in, and filled in once the form shows.
@@ -276,7 +279,10 @@ export function AppEditor() {
   );
 
   if (me === undefined) return <Loading />;
-  if (!me) return <SignInFirst what={slug ? `/publish/${slug}` : "/publish/new"} handoff={handoff} />;
+  if (!me) {
+    const what = slug ? `/publish/${slug}` : jamSlug ? `/publish/new?jam=${encodeURIComponent(jamSlug)}` : "/publish/new";
+    return <SignInFirst what={what} handoff={handoff} />;
+  }
   if (existing.error) return <div className="page"><ErrorState error={existing.error} /></div>;
   if (slug && !existing.data) return <Loading />;
   if (existing.data && !existing.data.is_mine) return <div className="page"><ErrorState error={new ApiError(404, "not_found", "")} /></div>;
@@ -290,6 +296,7 @@ export function AppEditor() {
       fill={fill}
       linkError={handoff && "error" in handoff ? handoff.error : undefined}
       onClearFill={() => setClearedLink(n)}
+      jam={jam.data?.phase === "running" ? { slug: jam.data.slug, title: jam.data.title } : undefined}
     />
   );
 }
@@ -300,6 +307,7 @@ function EditorForm({
   fill,
   linkError,
   onClearFill,
+  jam,
 }: {
   existing?: AppDetail;
   categories: Category[];
@@ -307,6 +315,8 @@ function EditorForm({
   fill?: Fill<AppFields>;
   linkError?: string;
   onClearFill?: () => void;
+  /** Running jam from `/publish/new?jam=<slug>`: the newly created draft enters it automatically. */
+  jam?: { slug: string; title: string };
 }) {
   const navigate = useNavigate();
   // A play address from the link isn't part of the store page: it's sent as the first release.
@@ -466,6 +476,10 @@ function EditorForm({
         };
         return api.createApp(needsToken && token.token.trim() ? { ...app, repo_token: token } : app);
       });
+      if (jam) {
+        // Best-effort: never stops creating the app if they already entered another or the jam ended.
+        await api.jams.enter(jam.slug, saved.slug).catch(() => undefined);
+      }
       const address = playAddress.trim();
       if (!inBrowser || !address) {
         navigate(`/app/${saved.slug}`);
@@ -509,6 +523,11 @@ function EditorForm({
   const body = (
     <>
       {terms.prompt}
+      {jam && (
+        <div className="notice invite-notice" role="note">
+          Entering <Link to={`/jams/${jam.slug}`}><b>{jam.title}</b></Link>: once you create this draft, we'll enter it in the Build-Off for you.
+        </div>
+      )}
       {linkError && (
         <HandoffError error={linkError} then="The form is empty: fill it in yourself, or ask your assistant for a new link." />
       )}
