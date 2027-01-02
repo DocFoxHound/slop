@@ -161,7 +161,7 @@ fn classify(method: &Method, path: &str) -> Option<Class> {
     // AI tools registering, and starting an approval (agent_oauth.rs). Their token requests
     // count as writes: services such as Claude.ai refresh for all their users from a few
     // addresses.
-    if path == "/v1/oauth/register" || path == "/v1/oauth/authorize" {
+    if path == "/v1/oauth/register" || path == "/v1/oauth/authorize" || path == "/v1/oauth/device" {
         return Some(Class::Auth);
     }
     // A game's server swaps codes for all its players from one address (game_signin.rs): each

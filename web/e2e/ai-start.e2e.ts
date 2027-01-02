@@ -4,16 +4,11 @@
 import { expect, signIn, test } from "./fixtures";
 
 test("the Publish page offers a line for your AI assistant, pointing at the start guide", async ({ page, baseURL }) => {
-  const origin = new URL(baseURL!).origin;
   await page.goto("/publish");
   await expect(page.getByRole("link", { name: "Sign in to start" })).toBeVisible();
   const line = page.locator(".ai-prompt code");
-  await expect(line).toHaveText(`Read ${origin}/start.md and help me publish my project on SLAPorSLOP.`);
+  await expect(line).toHaveText(`Read ${new URL(baseURL!).origin}/start.md and help me publish my project on SLAPorSLOP.`);
   await expect(page.getByRole("button", { name: "Copy the line for your AI assistant" })).toBeVisible();
-  const connect = page.getByRole("region", { name: "Connect your AI tool: the easy way" });
-  await expect(connect).toContainText(`${origin}/mcp`);
-  await expect(connect).toContainText(`claude mcp add --transport http --scope user slaporslop ${origin}/mcp`);
-  await expect(connect.getByRole("link", { name: "Account → AI agents" })).toHaveAttribute("href", "/account/agents");
 });
 
 test("signed-in makers get the same line under their apps, and people with none under the empty list", async ({
@@ -28,9 +23,6 @@ test("signed-in makers get the same line under their apps, and people with none 
   await expect(start).toContainText("It can get your next project ready");
   await expect(start.locator(".ai-prompt code")).toHaveText(text);
   await expect(start.getByRole("button", { name: "Copy the line for your AI assistant" })).toBeVisible();
-  await expect(start.getByRole("region", { name: "Connect your AI tool: the easy way" })).toContainText(
-    `${new URL(baseURL!).origin}/mcp`,
-  );
 
   await signIn(page, "player");
   await page.goto("/publish");

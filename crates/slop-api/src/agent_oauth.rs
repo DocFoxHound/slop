@@ -78,13 +78,21 @@ pub const ACCESS_LIFETIME: Duration = Duration::hours(1);
 const REQUEST_LIFETIME: Duration = Duration::minutes(30);
 /// How long the tool has to swap an approved code for tokens.
 const CODE_LIFETIME: Duration = Duration::minutes(5);
+/// How long an OAuth Device Flow code waits for the person to open the browser and approve it.
+const DEVICE_REQUEST_LIFETIME: Duration = Duration::minutes(15);
+/// Minimum seconds between device-code polls (RFC 8628 §3.2).
+const DEVICE_POLL_INTERVAL_SECS: i64 = 5;
+const DEVICE_CODE_PREFIX: &str = "slopdc_";
+const DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
+/// Unambiguous consonants for human-readable 8-character device codes (`XXXX-XXXX`).
+const USER_CODE_ALPHABET: &[u8] = b"BCDFGHJKLMNPQRSTVWXZ";
 /// A refresh token used again this soon after its first use is refused without ending the
 /// connection: two copies of the same tool (two terminals) refreshing at the same moment. Either
 /// way the second request gets nothing.
 pub const REUSE_GRACE: Duration = Duration::seconds(30);
 /// The scopes SLAPorSLOP knows. They only set where the approval page's choices start: the person
 /// chooses there.
-const SCOPES: &[&str] = &["read", "publish", "people"];
+const SCOPES: &[&str] = &["read", "publish", "publish_live", "people"];
 /// The scopes a tool asks for by default (the MCP spec: all of these, unless the 401 names some).
 pub const DEFAULT_SCOPE: &str = "read publish";
 /// The most a description may be (draft-ietf-oauth-client-id-metadata-document §8.7).
@@ -341,6 +349,7 @@ async fn not_here() -> StatusCode {
 pub fn client_routes() -> Router<AppState> {
     Router::new()
         .route("/oauth/register", post(register))
+        .route("/oauth/device", post(device_start))
         .route("/oauth/token", post(token))
         .route("/oauth/revoke", post(revoke))
 }
@@ -352,6 +361,9 @@ pub fn routes() -> Router<AppState> {
         .route("/oauth/requests/{id}", get(request_info))
         .route("/oauth/requests/{id}/approve", post(approve))
         .route("/oauth/requests/{id}/deny", post(deny))
+        .route("/oauth/device/{code}", get(device_info))
+        .route("/oauth/device/{code}/approve", post(device_approve))
+        .route("/oauth/device/{code}/deny", post(device_deny))
 }
 
 /// Open to tools running in a browser on another origin: nothing here uses cookies.
@@ -372,7 +384,7 @@ pub fn is_client_endpoint(method: &Method, path: &str) -> bool {
     method == Method::POST
         && matches!(
             path,
-            "/v1/oauth/register" | "/v1/oauth/token" | "/v1/oauth/revoke"
+            "/v1/oauth/register" | "/v1/oauth/device" | "/v1/oauth/token" | "/v1/oauth/revoke"
         )
 }
 
@@ -406,13 +418,14 @@ async fn authorization_server(State(state): State<AppState>) -> Json<Value> {
     Json(json!({
         "issuer": base,
         "authorization_endpoint": format!("{base}/v1/oauth/authorize"),
+        "device_authorization_endpoint": format!("{base}/v1/oauth/device"),
         "token_endpoint": format!("{base}/v1/oauth/token"),
         "registration_endpoint": format!("{base}/v1/oauth/register"),
         "revocation_endpoint": format!("{base}/v1/oauth/revoke"),
         "scopes_supported": SCOPES,
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
-        "grant_types_supported": ["authorization_code", "refresh_token"],
+        "grant_types_supported": ["authorization_code", "refresh_token", DEVICE_GRANT_TYPE],
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": ["none"],
         "revocation_endpoint_auth_methods_supported": ["none"],
@@ -989,6 +1002,9 @@ struct Approval {
     name: String,
     /// `read` or `publish`.
     scope: String,
+    /// Opt-in: may also publish checked releases and put draft apps in the store.
+    #[serde(default)]
+    publish_live: bool,
     /// App addresses it may touch; empty: all the person's apps.
     #[serde(default)]
     apps: Vec<String>,
@@ -1023,6 +1039,12 @@ async fn approve(
     if body.scope != "read" && body.scope != "publish" {
         return Err(ApiError::invalid("scope", "read or publish"));
     }
+    if body.publish_live && body.scope != "publish" {
+        return Err(ApiError::invalid(
+            "publish_live",
+            "only available with publish scope",
+        ));
+    }
     if !(1..=maker_agents::MAX_DAYS).contains(&body.days) {
         return Err(ApiError::invalid(
             "days",
@@ -1053,8 +1075,8 @@ async fn approve(
     let code = new_token();
     let row: Option<(String, Option<String>)> = sqlx::query_as(
         "update agent_auth_requests
-         set approved_by = $2, code_hash = $3, name = $4, scope = $5, app_ids = $6, people = $7,
-             days = $8, expires_at = now() + $9
+         set approved_by = $2, code_hash = $3, name = $4, scope = $5, publish_live = $6,
+             app_ids = $7, people = $8, days = $9, expires_at = now() + $10
          where id = $1 and approved_by is null and expires_at > now()
          returning redirect_uri, state",
     )
@@ -1063,6 +1085,7 @@ async fn approve(
     .bind(hash_token(&code))
     .bind(&name)
     .bind(&body.scope)
+    .bind(body.publish_live)
     .bind(&app_ids)
     .bind(body.people)
     .bind(body.days as i32)
@@ -1128,6 +1151,257 @@ fn too_many() -> ApiError {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Device authorization flow (RFC 8628): zero-config login for coding agents
+
+fn new_user_code() -> String {
+    let bytes: [u8; 8] = rand::random();
+    let chars: Vec<char> = bytes
+        .iter()
+        .map(|b| USER_CODE_ALPHABET[(*b as usize) % USER_CODE_ALPHABET.len()] as char)
+        .collect();
+    format!(
+        "{}-{}",
+        chars[..4].iter().collect::<String>(),
+        chars[4..].iter().collect::<String>()
+    )
+}
+
+fn normalize_user_code(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    if cleaned.len() != 8 {
+        return None;
+    }
+    Some(format!("{}-{}", &cleaned[..4], &cleaned[4..]))
+}
+
+#[derive(Deserialize, Default)]
+struct DeviceStartBody {
+    #[serde(default)]
+    client_name: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
+}
+
+/// Starts a device authorization request: returns a short URL + code the agent prints for the
+/// maker to open and approve in their browser (signing in or up and accepting the Publisher
+/// Agreement in the same step). Accepts JSON or `application/x-www-form-urlencoded` (or empty).
+async fn device_start(State(state): State<AppState>, request: Request) -> OAuthResult<Json<Value>> {
+    let ip = crate::ratelimit::client_ip(&state, &request).unwrap_or(IpAddr::from([0, 0, 0, 0]));
+    if !state.oauth_registrations.take(ip, Instant::now()) {
+        return Err(OAuthError {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            code: "slow_down",
+            description: "too many device authorization requests; try again later".into(),
+        });
+    }
+    let is_json = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.to_ascii_lowercase().contains("application/json"));
+    let body = axum::body::to_bytes(request.into_body(), 4 * 1024)
+        .await
+        .map_err(|_| oauth_error("invalid_request", "the request is too large"))?;
+    let parsed: DeviceStartBody = if body.is_empty() {
+        DeviceStartBody::default()
+    } else if is_json || body.first() == Some(&b'{') {
+        serde_json::from_slice(&body)
+            .map_err(|_| oauth_error("invalid_request", "invalid JSON body"))?
+    } else {
+        let map = form(&body)?;
+        DeviceStartBody {
+            client_name: map.get("client_name").cloned(),
+            scope: map.get("scope").cloned(),
+        }
+    };
+    let client_name = tidy_name(parsed.client_name.as_deref().unwrap_or("AI coding agent"));
+    let requested_scope = parsed
+        .scope
+        .unwrap_or_else(|| "read publish publish_live".into())
+        .chars()
+        .take(500)
+        .collect::<String>();
+    let device_code = format!("{DEVICE_CODE_PREFIX}{}", new_token());
+    let device_hash = hash_token(&device_code);
+
+    let mut user_code = new_user_code();
+    let mut inserted = false;
+    for _ in 0..3 {
+        let res = sqlx::query(
+            "insert into agent_device_requests
+                 (id, device_code_hash, user_code, client_name, requested_scope, expires_at)
+             values ($1, $2, $3, $4, $5, now() + $6)
+             on conflict (user_code) do nothing",
+        )
+        .bind(Uuid::now_v7())
+        .bind(&device_hash)
+        .bind(&user_code)
+        .bind(&client_name)
+        .bind(&requested_scope)
+        .bind(DEVICE_REQUEST_LIFETIME)
+        .execute(&state.db)
+        .await?;
+        if res.rows_affected() == 1 {
+            inserted = true;
+            break;
+        }
+        user_code = new_user_code();
+    }
+    if !inserted {
+        return Err(server_error());
+    }
+    let base = issuer(&state);
+    let verification_uri = format!("{base}/connect-ai/device");
+    let verification_uri_complete = format!("{verification_uri}?code={user_code}");
+    Ok(Json(json!({
+        "device_code": device_code,
+        "user_code": user_code,
+        "verification_uri": verification_uri,
+        "verification_uri_complete": verification_uri_complete,
+        "expires_in": DEVICE_REQUEST_LIFETIME.whole_seconds(),
+        "interval": DEVICE_POLL_INTERVAL_SECS,
+    })))
+}
+
+#[derive(Serialize)]
+struct DeviceRequestInfo {
+    client_name: String,
+    user_code: String,
+    requested_scopes: Vec<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    expires_at: OffsetDateTime,
+}
+
+async fn device_info(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(code): Path<String>,
+) -> ApiResult<Json<DeviceRequestInfo>> {
+    if user.agent.is_some() {
+        return Err(ApiError::Forbidden);
+    }
+    let user_code = normalize_user_code(&code).ok_or(ApiError::NotFound)?;
+    let row: Option<(String, Option<String>, OffsetDateTime)> = sqlx::query_as(
+        "select client_name, requested_scope, expires_at
+         from agent_device_requests
+         where user_code = $1 and status = 'pending' and expires_at > now()",
+    )
+    .bind(&user_code)
+    .fetch_optional(&state.db)
+    .await?;
+    let (client_name, scope, expires_at) = row.ok_or(ApiError::NotFound)?;
+    let requested_scopes = scope
+        .unwrap_or_default()
+        .split_whitespace()
+        .filter(|s| SCOPES.contains(s))
+        .map(str::to_string)
+        .collect();
+    Ok(Json(DeviceRequestInfo {
+        client_name,
+        user_code,
+        requested_scopes,
+        expires_at,
+    }))
+}
+
+async fn device_approve(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(code): Path<String>,
+    Json(body): Json<Approval>,
+) -> ApiResult<StatusCode> {
+    if user.agent.is_some() {
+        return Err(ApiError::Forbidden);
+    }
+    let user_code = normalize_user_code(&code).ok_or(ApiError::NotFound)?;
+    let name = body.name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 60 {
+        return Err(ApiError::invalid("name", "1 to 60 characters"));
+    }
+    if body.scope != "read" && body.scope != "publish" {
+        return Err(ApiError::invalid("scope", "read or publish"));
+    }
+    if body.publish_live && body.scope != "publish" {
+        return Err(ApiError::invalid(
+            "publish_live",
+            "only available with publish scope",
+        ));
+    }
+    if !(1..=maker_agents::MAX_DAYS).contains(&body.days) {
+        return Err(ApiError::invalid(
+            "days",
+            format!("1 to {}", maker_agents::MAX_DAYS),
+        ));
+    }
+    if body.scope == "publish" {
+        crate::legal::require(&state.db, user.id, "publisher").await?;
+    }
+    let mut app_ids = Vec::new();
+    for slug in &body.apps {
+        let app: Option<Uuid> =
+            sqlx::query_scalar("select id from apps where slug = $1 and maker_id = $2")
+                .bind(slug)
+                .bind(user.id)
+                .fetch_optional(&state.db)
+                .await?;
+        app_ids.push(
+            app.ok_or_else(|| ApiError::invalid("apps", format!("{slug} isn't one of your apps")))?,
+        );
+    }
+    if live_agents(&state.db, user.id).await? >= maker_agents::MAX_TOKENS {
+        return Err(too_many());
+    }
+    let done = sqlx::query(
+        "update agent_device_requests
+         set status = 'approved', approved_by = $2, name = $3, scope = $4, publish_live = $5,
+             app_ids = $6, people = $7, days = $8, expires_at = greatest(expires_at, now() + $9)
+         where user_code = $1 and status = 'pending' and expires_at > now()",
+    )
+    .bind(&user_code)
+    .bind(user.id)
+    .bind(&name)
+    .bind(&body.scope)
+    .bind(body.publish_live)
+    .bind(&app_ids)
+    .bind(body.people)
+    .bind(body.days as i32)
+    .bind(CODE_LIFETIME)
+    .execute(&state.db)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn device_deny(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(code): Path<String>,
+) -> ApiResult<StatusCode> {
+    if user.agent.is_some() {
+        return Err(ApiError::Forbidden);
+    }
+    let user_code = normalize_user_code(&code).ok_or(ApiError::NotFound)?;
+    let done = sqlx::query(
+        "update agent_device_requests
+         set status = 'denied'
+         where user_code = $1 and status = 'pending' and expires_at > now()",
+    )
+    .bind(&user_code)
+    .execute(&state.db)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------------------------------------------------------------------------------------------
 // Tokens
 
 #[derive(Serialize)]
@@ -1158,17 +1432,46 @@ fn client_id_of(headers: &HeaderMap, form: &HashMap<String, String>) -> Option<S
     (!id.is_empty()).then_some(id)
 }
 
+fn token_params(headers: &HeaderMap, body: &[u8]) -> OAuthResult<HashMap<String, String>> {
+    let is_json = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.to_ascii_lowercase().contains("application/json"));
+    if is_json || body.first() == Some(&b'{') {
+        let map: HashMap<String, Value> = serde_json::from_slice(body)
+            .map_err(|_| oauth_error("invalid_request", "invalid JSON body"))?;
+        let mut out = HashMap::with_capacity(map.len());
+        for (k, v) in map {
+            if let Some(s) = v.as_str() {
+                out.insert(k, s.to_string());
+            }
+        }
+        Ok(out)
+    } else {
+        form(body)
+    }
+}
+
 async fn token(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
-    let result = async {
-        let form = form(&body)?;
-        let client_id = client_id_of(&headers, &form)
-            .ok_or_else(|| oauth_error("invalid_client", "client_id is required"))?;
+    let result: OAuthResult<Value> = async {
+        let form = token_params(&headers, &body)?;
         match form.get("grant_type").map(String::as_str) {
-            Some("authorization_code") => redeem(&state, &client_id, &form).await,
-            Some("refresh_token") => refresh(&state, &client_id, &form).await,
+            Some(DEVICE_GRANT_TYPE) => redeem_device(&state, &form).await,
+            Some("authorization_code") => {
+                let client_id = client_id_of(&headers, &form)
+                    .ok_or_else(|| oauth_error("invalid_client", "client_id is required"))?;
+                Ok(serde_json::to_value(redeem(&state, &client_id, &form).await?)
+                    .map_err(|_| server_error())?)
+            }
+            Some("refresh_token") => {
+                let client_id = client_id_of(&headers, &form)
+                    .ok_or_else(|| oauth_error("invalid_client", "client_id is required"))?;
+                Ok(serde_json::to_value(refresh(&state, &client_id, &form).await?)
+                    .map_err(|_| server_error())?)
+            }
             Some(_) => Err(oauth_error(
                 "unsupported_grant_type",
-                "use authorization_code or refresh_token",
+                "use authorization_code, refresh_token or urn:ietf:params:oauth:grant-type:device_code",
             )),
             None => Err(oauth_error("invalid_request", "grant_type is required")),
         }
@@ -1185,6 +1488,159 @@ async fn token(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -
     }
 }
 
+type DeviceRow = (
+    Uuid,
+    String,
+    bool,
+    bool,
+    Option<Uuid>,
+    Option<String>,
+    Option<String>,
+    bool,
+    Option<Vec<Uuid>>,
+    bool,
+    Option<i32>,
+);
+
+/// Polls and redeems an OAuth 2.0 Device Flow grant (RFC 8628 §3.5).
+async fn redeem_device(state: &AppState, form: &HashMap<String, String>) -> OAuthResult<Value> {
+    let device_code = form
+        .get("device_code")
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| oauth_error("invalid_request", "device_code is required"))?;
+    let mut tx = state.db.begin().await?;
+    let row: Option<DeviceRow> = sqlx::query_as(
+        "select id, status, expires_at > now(),
+                coalesce(last_polled_at > now() - interval '4 seconds', false),
+                approved_by, name, scope, publish_live, app_ids, people, days
+         from agent_device_requests
+         where device_code_hash = $1
+         for update",
+    )
+    .bind(hash_token(device_code))
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((
+        req_id,
+        status,
+        live,
+        too_fast,
+        approved_by,
+        name,
+        scope,
+        publish_live,
+        app_ids,
+        people,
+        days,
+    )) = row
+    else {
+        return Err(oauth_error(
+            "expired_token",
+            "the device code is wrong or expired",
+        ));
+    };
+    if !live && status != "redeemed" {
+        return Err(oauth_error(
+            "expired_token",
+            "the device code expired; start a new connection",
+        ));
+    }
+    match status.as_str() {
+        "denied" => {
+            return Err(oauth_error("access_denied", "the person didn't allow it"));
+        }
+        "redeemed" => {
+            return Err(oauth_error(
+                "invalid_grant",
+                "the device code was already used",
+            ));
+        }
+        "pending" => {
+            sqlx::query("update agent_device_requests set last_polled_at = now() where id = $1")
+                .bind(req_id)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            if too_fast {
+                return Err(oauth_error(
+                    "slow_down",
+                    "polling too quickly; wait at least 5 seconds",
+                ));
+            }
+            return Err(oauth_error(
+                "authorization_pending",
+                "waiting for the person to approve in their browser",
+            ));
+        }
+        "approved" => {}
+        _ => return Err(server_error()),
+    }
+    let (Some(user_id), Some(name), Some(scope), Some(app_ids), Some(days)) =
+        (approved_by, name, scope, app_ids, days)
+    else {
+        return Err(server_error());
+    };
+    sqlx::query("select 1 from users where id = $1 for update")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    if live_agents(&mut *tx, user_id).await? >= maker_agents::MAX_TOKENS {
+        tx.commit().await?;
+        return Err(oauth_error(
+            "invalid_grant",
+            format!(
+                "the account already has {} AI agents connected; remove one on SLAPorSLOP under Account → AI agents",
+                maker_agents::MAX_TOKENS
+            ),
+        ));
+    }
+    let access_token = format!("{}{}", maker_agents::PREFIX, new_token());
+    let session_id = Uuid::now_v7();
+    let lifetime = Duration::days(i64::from(days));
+    sqlx::query(
+        "insert into sessions (id, user_id, token_hash, kind, user_agent, expires_at)
+         values ($1, $2, $3, 'agent', $4, now() + $5)",
+    )
+    .bind(session_id)
+    .bind(user_id)
+    .bind(hash_token(&access_token))
+    .bind(format!("AI agent: {name}"))
+    .bind(lifetime)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "insert into maker_tokens (session_id, name, scope, publish_live, app_ids, people)
+         values ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(session_id)
+    .bind(&name)
+    .bind(&scope)
+    .bind(publish_live)
+    .bind(&app_ids)
+    .bind(people)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "update agent_device_requests
+         set status = 'redeemed', redeemed_at = now(), session_id = $2
+         where id = $1",
+    )
+    .bind(req_id)
+    .bind(session_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let base = issuer(state);
+    Ok(json!({
+        "access_token": access_token,
+        "token_type": "Bearer",
+        "expires_in": lifetime.whole_seconds(),
+        "scope": scope_string(&scope, publish_live, people),
+        "api_base": format!("{base}/v1"),
+        "mcp_url": format!("{base}/mcp"),
+    }))
+}
+
 type CodeRow = (
     Uuid,
     String,
@@ -1194,6 +1650,7 @@ type CodeRow = (
     Uuid,
     String,
     String,
+    bool,
     Vec<Uuid>,
     bool,
     i32,
@@ -1218,7 +1675,7 @@ async fn redeem(
     let mut tx = state.db.begin().await?;
     let row: Option<CodeRow> = sqlx::query_as(
         "select r.id, c.client_id, r.redirect_uri, r.code_challenge, r.resource, r.approved_by,
-                r.name, r.scope, r.app_ids, r.people, r.days, r.redeemed_at, r.session_id,
+                r.name, r.scope, r.publish_live, r.app_ids, r.people, r.days, r.redeemed_at, r.session_id,
                 r.expires_at > now()
          from agent_auth_requests r join agent_clients c on c.id = r.client_id
          where r.code_hash = $1 and r.approved_by is not null
@@ -1236,6 +1693,7 @@ async fn redeem(
         user_id,
         name,
         scope,
+        publish_live,
         app_ids,
         people,
         days,
@@ -1333,11 +1791,12 @@ async fn redeem(
     .execute(&mut *tx)
     .await?;
     sqlx::query(
-        "insert into maker_tokens (session_id, name, scope, app_ids, people) values ($1, $2, $3, $4, $5)",
+        "insert into maker_tokens (session_id, name, scope, publish_live, app_ids, people) values ($1, $2, $3, $4, $5, $6)",
     )
     .bind(session_id)
     .bind(&name)
     .bind(&scope)
+    .bind(publish_live)
     .bind(&app_ids)
     .bind(people)
     .execute(&mut *tx)
@@ -1359,7 +1818,7 @@ async fn redeem(
         .bind(client_id)
         .execute(&mut *tx)
         .await?;
-    let tokens = issue(&mut tx, session_id, &scope, people).await?;
+    let tokens = issue(&mut tx, session_id, &scope, publish_live, people).await?;
     tx.commit().await?;
     Ok(tokens)
 }
@@ -1371,6 +1830,7 @@ type RefreshRow = (
     Option<String>,
     String,
     String,
+    bool,
     bool,
 );
 
@@ -1392,7 +1852,7 @@ async fn refresh(
     let mut tx = state.db.begin().await?;
     let row: Option<RefreshRow> = sqlx::query_as(
         "select r.session_id, r.used_at, coalesce(r.used_at > now() - $2, false), c.client_id, g.resource, m.scope,
-                m.people
+                m.publish_live, m.people
          from refresh_tokens r join sessions s on s.id = r.session_id
               join agent_grants g on g.session_id = s.id
               join maker_tokens m on m.session_id = s.id
@@ -1404,7 +1864,8 @@ async fn refresh(
     .bind(REUSE_GRACE)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((session_id, used_at, just_used, owner, resource, scope, people)) = row else {
+    let Some((session_id, used_at, just_used, owner, resource, scope, publish_live, people)) = row
+    else {
         return Err(bad());
     };
     if owner.as_deref() != Some(client_id) {
@@ -1454,9 +1915,25 @@ async fn refresh(
         .bind(client_id)
         .execute(&mut *tx)
         .await?;
-    let tokens = issue(&mut tx, session_id, &scope, people).await?;
+    let tokens = issue(&mut tx, session_id, &scope, publish_live, people).await?;
     tx.commit().await?;
     Ok(tokens)
+}
+
+fn scope_string(scope: &str, publish_live: bool, people: bool) -> String {
+    let mut granted = if scope == "publish" {
+        if publish_live {
+            "read publish publish_live".to_string()
+        } else {
+            "read publish".to_string()
+        }
+    } else {
+        "read".to_string()
+    };
+    if people {
+        granted.push_str(" people");
+    }
+    granted
 }
 
 /// A new access token (an hour, never past the session's end) and refresh token (until the
@@ -1465,6 +1942,7 @@ async fn issue(
     tx: &mut sqlx::PgConnection,
     session_id: Uuid,
     scope: &str,
+    publish_live: bool,
     people: bool,
 ) -> sqlx::Result<Tokens> {
     let access_token = format!("{}{}", maker_agents::PREFIX, new_token());
@@ -1491,14 +1969,6 @@ async fn issue(
     .bind(session_id)
     .execute(&mut *tx)
     .await?;
-    let mut granted = if scope == "publish" {
-        "read publish".to_string()
-    } else {
-        "read".to_string()
-    };
-    if people {
-        granted.push_str(" people");
-    }
     Ok(Tokens {
         access_token,
         token_type: "Bearer",
@@ -1506,7 +1976,7 @@ async fn issue(
             .whole_seconds()
             .max(0),
         refresh_token,
-        scope: granted,
+        scope: scope_string(scope, publish_live, people),
     })
 }
 
@@ -1550,6 +2020,13 @@ async fn revoke(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
 pub async fn cleanup(db: &sqlx::PgPool) -> sqlx::Result<()> {
     sqlx::query(
         "delete from agent_auth_requests
+         where (redeemed_at is null and expires_at < now())
+            or redeemed_at < now() - interval '1 day'",
+    )
+    .execute(db)
+    .await?;
+    sqlx::query(
+        "delete from agent_device_requests
          where (redeemed_at is null and expires_at < now())
             or redeemed_at < now() - interval '1 day'",
     )

@@ -1051,9 +1051,9 @@ async fn publish_route(
     if !found {
         return Err(ApiError::NotFound);
     }
-    if user.agent.is_some() {
+    if user.agent.as_ref().is_some_and(|a| !a.publish_live) {
         return Err(ApiError::Refused(
-            "Publishing is for the app's maker, signed in on SLAPorSLOP: an AI agent can't publish. Tell your maker to press Publish on the Releases page.",
+            "This AI agent connection isn't allowed to publish live. Tell your maker to press Publish on the Releases page, or reconnect with live publishing enabled.",
         ));
     }
     crate::invites::require(&state.db, user.id).await?;

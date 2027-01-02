@@ -22,7 +22,7 @@ const PHASES: Array<[JamSummary["phase"], string]> = [
 ];
 
 export function jamAgentPrompt(origin: string, slug: string): string {
-  return `Read ${origin}/publishing.md and connect to ${origin}/mcp (if you don't have SLAPorSLOP's MCP tools yet, tell me how to connect you first). Check my repository, create the store page, pull media, and submit the release yourself, then give me the link to press Publish and enter the Build-Off at ${origin}/jams/${slug}.`;
+  return `Read ${origin}/start.md and publish this project on SLAPorSLOP (connect via ${origin}/v1/oauth/device or ${origin}/mcp, create the store page, pull media, submit and publish the release), then help me enter the Build-Off at ${origin}/jams/${slug}.`;
 }
 
 export function Jams() {

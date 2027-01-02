@@ -59,9 +59,9 @@ async fn list_app(
     Path(slug): Path<String>,
 ) -> ApiResult<StatusCode> {
     let (app_id, _) = updates::owned(&state, &slug, &user).await?;
-    if user.agent.is_some() {
+    if user.agent.as_ref().is_some_and(|a| !a.publish_live) {
         return Err(ApiError::Refused(
-            "Putting an app in the store is for its maker, signed in on SLAPorSLOP: an AI agent can't. Tell your maker to put it in the store from its Manage page.",
+            "This AI agent connection isn't allowed to put apps in the store. Tell your maker to put it in the store from its Manage page, or reconnect with live publishing enabled.",
         ));
     }
     crate::invites::require(&state.db, user.id).await?;

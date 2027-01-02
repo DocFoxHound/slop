@@ -73,6 +73,9 @@ pub enum Scope {
 #[derive(Clone, Debug)]
 pub struct AgentToken {
     pub scope: Scope,
+    /// Opt-in: may also press Publish on ready releases and put draft apps in the store once
+    /// SLAPorSLOP's checks pass (`publish.rs`, `manage.rs`). Only true when `scope == Publish`.
+    pub publish_live: bool,
     /// The apps it may touch; empty: all the maker's apps, and creating new ones.
     pub app_ids: Vec<Uuid>,
     /// People access: jobs (requests, quotes, changes, the job conversation), the person's own
@@ -141,9 +144,11 @@ const ALLOWED: &[(&str, &str, bool, Slug)] = &[
     ("PATCH", "/apps/{slug}/releases/*", true, Slug::Own),
     ("POST", "/apps/{slug}/releases/*/withdraw", true, Slug::Own),
     // A release on hold (or a failed one): what holds it, the conversation with SLAPorSLOP staff,
-    // writing to them and running SLAPorSLOP's scanner again (holds.rs). Publishing a release and
-    // putting an app in the store the first time are for the maker, signed in themselves: never
-    // here (publish.rs).
+    // writing to them and running SLAPorSLOP's scanner again (holds.rs). Publishing a ready
+    // release and putting a draft app in the store also require `publish_live` (opt-in on the
+    // approval page or token form; enforced in `allows`, `publish.rs` and `manage.rs`).
+    ("POST", "/apps/{slug}/releases/*/publish", true, Slug::Own),
+    ("POST", "/apps/{slug}/list", true, Slug::Own),
     ("GET", "/apps/{slug}/releases/*/hold", false, Slug::Own),
     (
         "POST",
@@ -222,9 +227,9 @@ const ALLOWED: &[(&str, &str, bool, Slug)] = &[
     ("POST", "/admin-messages/*/reply", false, Slug::Any),
 ];
 
-/// The allowed route a request matches: whether it needs `publish`, how its slug is checked,
-/// and the slug (for a bug report, the report's ID).
-fn route<'a>(method: &Method, path: &'a str) -> Option<(bool, Slug, Option<&'a str>)> {
+/// The allowed route a request matches: whether it needs `publish`, whether it needs
+/// `publish_live`, how its slug is checked, and the slug (for a bug report, the report's ID).
+fn route<'a>(method: &Method, path: &'a str) -> Option<(bool, bool, Slug, Option<&'a str>)> {
     // Handlers inside the `/v1` router see the path without it.
     let path = path.strip_prefix("/v1").unwrap_or(path);
     let parts: Vec<&str> = path.split('/').collect();
@@ -245,17 +250,21 @@ fn route<'a>(method: &Method, path: &'a str) -> Option<(bool, Slug, Option<&'a s
                 _ => return None,
             }
         }
-        Some((*publish, *kind, slug))
+        let live = *pattern == "/apps/{slug}/releases/*/publish" || *pattern == "/apps/{slug}/list";
+        Some((*publish, live, *kind, slug))
     })
 }
 
 impl AgentToken {
     /// Refuses anything outside maker work, the token's scope, or its apps.
     pub async fn allows(&self, state: &AppState, method: &Method, path: &str) -> ApiResult<()> {
-        let Some((publish, kind, slug)) = route(method, path) else {
+        let Some((publish, live, kind, slug)) = route(method, path) else {
             return Err(ApiError::Forbidden);
         };
         if publish && self.scope != Scope::Publish {
+            return Err(ApiError::Forbidden);
+        }
+        if live && !self.publish_live {
             return Err(ApiError::Forbidden);
         }
         if kind == Slug::People {
@@ -299,13 +308,14 @@ pub async fn lookup(state: &AppState, token: &str) -> ApiResult<Option<CurrentUs
         String,
         bool,
         String,
+        bool,
         Vec<Uuid>,
         bool,
         bool,
     );
     let row: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "select u.id, s.id, u.display_name, u.country_code, u.suspended_at is not null, m.scope,
-                m.app_ids, m.people, s.last_seen_at < now() - $4
+                m.publish_live, m.app_ids, m.people, s.last_seen_at < now() - $4
          from sessions s join users u on u.id = s.user_id join maker_tokens m on m.session_id = s.id
          where s.id = coalesce(
                    (select t.session_id from access_tokens t where t.token_hash = $1 and t.expires_at > now()),
@@ -325,6 +335,7 @@ pub async fn lookup(state: &AppState, token: &str) -> ApiResult<Option<CurrentUs
         country_code,
         suspended,
         scope,
+        publish_live,
         app_ids,
         people,
         stale,
@@ -338,6 +349,11 @@ pub async fn lookup(state: &AppState, token: &str) -> ApiResult<Option<CurrentUs
             .execute(&state.db)
             .await?;
     }
+    let scope = if scope == "publish" {
+        Scope::Publish
+    } else {
+        Scope::Read
+    };
     Ok(Some(CurrentUser {
         id,
         session_id,
@@ -345,11 +361,8 @@ pub async fn lookup(state: &AppState, token: &str) -> ApiResult<Option<CurrentUs
         country_code,
         suspended,
         agent: Some(AgentToken {
-            scope: if scope == "publish" {
-                Scope::Publish
-            } else {
-                Scope::Read
-            },
+            scope,
+            publish_live: scope == Scope::Publish && publish_live,
             app_ids,
             people,
         }),
@@ -379,6 +392,8 @@ struct TokenInfo {
     id: Uuid,
     name: String,
     scope: String,
+    /// Opt-in: may also publish checked releases and put draft apps in the store.
+    publish_live: bool,
     /// App addresses; empty: all the maker's apps.
     apps: Vec<String>,
     /// Has People access.
@@ -403,7 +418,7 @@ struct Connected {
     redirect_host: Option<String>,
 }
 
-const TOKEN_COLUMNS: &str = "s.id, m.name, m.scope,
+const TOKEN_COLUMNS: &str = "s.id, m.name, m.scope, m.publish_live,
     array(select a.slug from apps a where a.id = any(m.app_ids) order by a.slug), m.people,
     s.created_at, s.expires_at, s.last_seen_at, s.expires_at <= now(),
     exists (select 1 from agent_grants g where g.session_id = s.id),
@@ -414,6 +429,7 @@ type TokenRow = (
     Uuid,
     String,
     String,
+    bool,
     Vec<String>,
     bool,
     OffsetDateTime,
@@ -430,16 +446,17 @@ fn info(r: TokenRow) -> TokenInfo {
         id: r.0,
         name: r.1,
         scope: r.2,
-        apps: r.3,
-        people: r.4,
-        created_at: r.5,
-        expires_at: r.6,
-        last_used_at: r.7,
-        expired: r.8,
-        connected: r.9.then(|| Connected {
-            client: r.10.unwrap_or_else(|| "AI tool".into()),
+        publish_live: r.3,
+        apps: r.4,
+        people: r.5,
+        created_at: r.6,
+        expires_at: r.7,
+        last_used_at: r.8,
+        expired: r.9,
+        connected: r.10.then(|| Connected {
+            client: r.11.unwrap_or_else(|| "AI tool".into()),
             redirect_host: r
-                .11
+                .12
                 .and_then(|u| match crate::agent_oauth::check_return(&u) {
                     Ok(crate::agent_oauth::Return::Web(host)) => Some(host),
                     _ => None,
@@ -470,6 +487,9 @@ struct NewToken {
     name: String,
     /// `read` or `publish`.
     scope: String,
+    /// Opt-in: may also publish ready releases and put draft apps in the store. Only with `publish`.
+    #[serde(default)]
+    publish_live: bool,
     /// App addresses it may touch; empty or absent: all the maker's apps.
     #[serde(default)]
     apps: Vec<String>,
@@ -506,6 +526,12 @@ async fn create(
     }
     if body.scope != "read" && body.scope != "publish" {
         return Err(ApiError::invalid("scope", "read or publish"));
+    }
+    if body.publish_live && body.scope != "publish" {
+        return Err(ApiError::invalid(
+            "publish_live",
+            "only available with publish scope",
+        ));
     }
     let days = body.days.unwrap_or(DEFAULT_DAYS);
     if !(1..=MAX_DAYS).contains(&days) {
@@ -561,11 +587,12 @@ async fn create(
     .execute(&mut *tx)
     .await?;
     sqlx::query(
-        "insert into maker_tokens (session_id, name, scope, app_ids, people) values ($1, $2, $3, $4, $5)",
+        "insert into maker_tokens (session_id, name, scope, publish_live, app_ids, people) values ($1, $2, $3, $4, $5, $6)",
     )
     .bind(id)
     .bind(&name)
     .bind(&body.scope)
+    .bind(body.publish_live)
     .bind(&app_ids)
     .bind(body.people)
     .execute(&mut *tx)
@@ -1401,6 +1428,31 @@ pub(crate) const TOOLS: &[Tool] = &[
         required: &["slug", "id"],
     },
     Tool {
+        name: "publish_release",
+        description: "Publishes a release that has passed SLAPorSLOP's checks (status ready, no must_fix) so players get it. Requires a connection with live publishing enabled (publish_live); otherwise tell your maker to press Publish on the Releases page.",
+        method: Method::POST,
+        path: "/v1/apps/{slug}/releases/{id}/publish",
+        properties: || {
+            json!({
+                "slug": s("The app's store address"),
+                "id": s("The release's ID, from list_releases"),
+            })
+        },
+        required: &["slug", "id"],
+    },
+    Tool {
+        name: "put_in_store",
+        description: "Puts a draft app in the store the first time (once a release is published, or any time for Coming soon). Requires a connection with live publishing enabled (publish_live); otherwise tell your maker to press Put it in the store on its Manage page.",
+        method: Method::POST,
+        path: "/v1/apps/{slug}/list",
+        properties: || {
+            json!({
+                "slug": s("The app's store address"),
+            })
+        },
+        required: &["slug"],
+    },
+    Tool {
         name: "release_hold",
         description: "What's holding a release (status awaiting_review), or why one failed or was turned down: each problem in plain words (`problems`: `what`, `explained`, and `you_can`), what can be done (`you_can`: rescan, write_to_staff, run_slop_check, new_release, withdraw), the conversation with SLAPorSLOP staff (`messages`, `from` you, staff or slaporslop; `unanswered` when staff haven't answered yet), and how many scan re-runs are left (`rescans_left`, `next_rescan_at`, `rescan_requested`, `rescan_running`). `kinds`: scan (SLAPorSLOP's scanner flagged a file), defender (Microsoft Defender flagged the Windows build), defender_missing (the Windows build needs Defender's check: on GitHub, run Slop Check and it goes on by itself once the result arrives; Slop Check can't run for a repository outside GitHub, so there SLAPorSLOP staff check the build by hand), rating_lowered (it lowers the age rating players are shown, so a SLAPorSLOP staff member checks it first), question (your maker asked staff about a failed, turned-down or blocked release). A ready release that has something that must be fixed before it's published has a problem of kind must_fix for each. Pass the problems on to your maker as they are.",
         method: Method::GET,
@@ -1876,7 +1928,7 @@ pub(crate) const TOOLS: &[Tool] = &[
 /// The makers' and creatives' MCP server.
 const SERVER: crate::agent::Server = crate::agent::Server {
     name: "slop-maker",
-    instructions: "SLAPorSLOP, the store for open-source AI-made apps and games, for the maker you work for. Call maker_guide first. Do the writing and fixing yourself in the repository; SLAPorSLOP checks each release, and your maker publishes it and puts the app in the store, signed in themselves: you can't. Never claim an app is \"safe\": say what SLAPorSLOP checked.",
+    instructions: "SLAPorSLOP, the store for open-source AI-made apps and games, for the maker you work for. Call maker_guide first. Do the writing and fixing yourself in the repository; SLAPorSLOP checks each release. If this connection has live publishing enabled (publish_live), you can call publish_release and put_in_store once checks pass; otherwise tell your maker to press Publish and Put it in the store on the website. Never claim an app is \"safe\": say what SLAPorSLOP checked.",
     tools: TOOLS,
     // Not here though they only add: a quote and a change to a job's terms (send_quote,
     // propose_change, request_change) commit the person once the other side accepts, so the AI
@@ -2069,31 +2121,31 @@ mod tests {
         let get = Method::GET;
         assert_eq!(
             route(&get, "/v1/apps/pong/releases"),
-            Some((false, Slug::Own, Some("pong")))
+            Some((false, false, Slug::Own, Some("pong")))
         );
         assert_eq!(
             route(&get, "/v1/apps/pong/history"),
-            Some((false, Slug::Own, Some("pong")))
+            Some((false, false, Slug::Own, Some("pong")))
         );
         assert_eq!(
             route(&Method::PATCH, "/v1/apps/pong"),
-            Some((true, Slug::Own, Some("pong")))
+            Some((true, false, Slug::Own, Some("pong")))
         );
         assert_eq!(
             route(&Method::PATCH, "/v1/apps/pong/releases/abc"),
-            Some((true, Slug::Own, Some("pong")))
+            Some((true, false, Slug::Own, Some("pong")))
         );
         assert_eq!(
             route(&Method::POST, "/v1/apps"),
-            Some((true, Slug::Any, None))
+            Some((true, false, Slug::Any, None))
         );
         assert_eq!(
             route(&Method::POST, "/v1/apps/pong/branches"),
-            Some((true, Slug::Any, Some("pong")))
+            Some((true, false, Slug::Any, Some("pong")))
         );
         assert_eq!(
             route(&Method::PUT, "/v1/apps/pong/commit-status"),
-            Some((true, Slug::Own, Some("pong")))
+            Some((true, false, Slug::Own, Some("pong")))
         );
         // News: reading needs any token of the maker's, the rest a publish token.
         for (m, p, publish) in [
@@ -2104,7 +2156,7 @@ mod tests {
         ] {
             assert_eq!(
                 route(&m, p),
-                Some((publish, Slug::Own, Some("pong"))),
+                Some((publish, false, Slug::Own, Some("pong"))),
                 "{m} {p}"
             );
         }
@@ -2131,13 +2183,13 @@ mod tests {
     }
 
     /// A held release: any token reads what holds it, a publish token writes to staff and has the
-    /// scanner run again. Publishing and the first listing are the maker's, signed in: no token
-    /// reaches them, and there's no tool for them.
+    /// scanner run again. Publishing and putting a draft in the store require the opt-in
+    /// `publish_live` permission (`live == true`).
     #[test]
-    fn agents_read_and_answer_holds_but_never_publish_or_list() {
+    fn agents_read_and_answer_holds_and_live_publish_requires_opt_in() {
         assert_eq!(
             route(&Method::GET, "/v1/apps/pong/releases/r1/hold"),
-            Some((false, Slug::Own, Some("pong")))
+            Some((false, false, Slug::Own, Some("pong")))
         );
         for p in [
             "/v1/apps/pong/releases/r1/hold/messages",
@@ -2145,13 +2197,18 @@ mod tests {
         ] {
             assert_eq!(
                 route(&Method::POST, p),
-                Some((true, Slug::Own, Some("pong"))),
+                Some((true, false, Slug::Own, Some("pong"))),
+                "{p}"
+            );
+        }
+        for p in ["/v1/apps/pong/releases/r1/publish", "/v1/apps/pong/list"] {
+            assert_eq!(
+                route(&Method::POST, p),
+                Some((true, true, Slug::Own, Some("pong"))),
                 "{p}"
             );
         }
         for (m, p) in [
-            (Method::POST, "/v1/apps/pong/releases/r1/publish"),
-            (Method::POST, "/v1/apps/pong/list"),
             (Method::POST, "/v1/apps/pong/releases/r1/hold"),
             (Method::GET, "/v1/apps/pong/releases//hold"),
             (Method::POST, "/v1/admin/releases/r1/hold/messages"),
@@ -2162,15 +2219,11 @@ mod tests {
             "release_hold",
             "write_to_staff_about_release",
             "rescan_release",
+            "publish_release",
+            "put_in_store",
         ] {
             assert!(TOOLS.iter().any(|t| t.name == name), "{name}");
         }
-        assert!(
-            !TOOLS
-                .iter()
-                .any(|t| t.path.ends_with("/publish") || t.path.ends_with("/list")),
-            "no tool publishes or lists"
-        );
     }
 
     #[test]
@@ -2181,7 +2234,11 @@ mod tests {
             (Method::POST, "/v1/admin-messages"),
             (Method::POST, "/v1/admin-messages/x/reply"),
         ] {
-            assert_eq!(route(&m, p), Some((false, Slug::Any, None)), "{m} {p}");
+            assert_eq!(
+                route(&m, p),
+                Some((false, false, Slug::Any, None)),
+                "{m} {p}"
+            );
         }
     }
 
@@ -2195,7 +2252,7 @@ mod tests {
         ] {
             assert_eq!(
                 route(&Method::GET, p),
-                Some((false, Slug::Any, None)),
+                Some((false, false, Slug::Any, None)),
                 "{p}"
             );
         }
@@ -2209,14 +2266,14 @@ mod tests {
         ] {
             assert_eq!(
                 route(&Method::GET, p),
-                Some((false, Slug::People, None)),
+                Some((false, false, Slug::People, None)),
                 "{p}"
             );
         }
         // Having the portfolio read again sends what's new for review: a publish token's.
         assert_eq!(
             route(&Method::POST, "/v1/me/creative/portfolio/check"),
-            Some((true, Slug::People, None))
+            Some((true, false, Slug::People, None))
         );
         for (m, p) in [
             (Method::POST, "/v1/people/vera/hire"),

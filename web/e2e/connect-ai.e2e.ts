@@ -213,4 +213,45 @@ test.describe("approving an AI tool in the browser", () => {
     await expect(easy.getByText("Add custom MCP server")).toBeVisible();
     expect(await easy.innerText()).not.toMatch(/slopmk_|SLOP_TOKEN|Bearer/);
   });
+
+  test("OAuth Device Flow: an agent starts a connection, the maker approves live publishing, and polling returns a token", async ({
+    page,
+    request,
+  }) => {
+    const start = await request.post(`${server.url}/v1/oauth/device`, {
+      data: { client_name: "CLI Agent", scope: "read publish publish_live" },
+    });
+    expect(start.status()).toBe(200);
+    const { device_code, user_code, verification_uri_complete } = (await start.json()) as {
+      device_code: string;
+      user_code: string;
+      verification_uri_complete: string;
+    };
+    await signIn(page, "maker");
+    await page.goto(verification_uri_complete);
+    await expect(page.getByRole("heading", { name: "Connect CLI Agent to SLAPorSLOP?" })).toBeVisible();
+    await expect(page.getByRole("note")).toContainText(user_code);
+    const liveBox = page.getByRole("checkbox", { name: /Also publish checked releases/ });
+    await expect(liveBox).toBeChecked();
+    const axe = await new AxeBuilder({ page }).include("form.connect-ai").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(axe.violations).toEqual([]);
+
+    await page.getByRole("button", { name: "Approve" }).click();
+    await expect(page.getByRole("heading", { name: "Connected" })).toBeVisible();
+
+    const polled = await request.post(`${server.url}/v1/oauth/token`, {
+      form: { grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code },
+    });
+    expect(polled.status()).toBe(200);
+    const tokens = (await polled.json()) as { access_token: string; scope: string };
+    expect(tokens.access_token).toMatch(/^slopmk_/);
+    expect(tokens.scope).toContain("publish_live");
+
+    // Shows under Account → AI agents as "publishes live".
+    await openAccount(page, "agents");
+    const row = page.locator(".agent-tokens li").filter({ hasText: "CLI Agent" }).first();
+    await expect(row).toContainText("publishes live");
+    await row.getByRole("button", { name: "Remove" }).click();
+    await expect(row).toHaveCount(0);
+  });
 });

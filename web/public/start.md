@@ -34,19 +34,20 @@ Both is fine: do one, then the other.
   services), confirm they're 18 or older for People, and anything to do with money (donations,
   Stripe for People).
 - Choose the licence for their code (see below), and anything else that's their decision.
-- Approve their AI tool's connection to SLAPorSLOP, and their GitHub sign-in, in their browser.
-- Press **Publish** on each release that passed SLAPorSLOP's checks, and, the first time, **Put it
-  in the store** on the app's Overview. An AI agent can't do either.
+- Approve their AI tool's connection to SLAPorSLOP (and sign in/up + accept agreements in that same
+  browser flow).
+- Press **Publish** and **Put it in the store** *only if* they chose not to tick live publishing
+  when approving you. If they ticked live publishing (`publish_live`), you can publish ready
+  releases and put the app in the store yourself.
 
-Everything else is yours once connected to `/mcp`: the repository, the code changes SLAPorSLOP
-needs, **creating and editing the store page (`create_store_page`), pulling pictures from
-`.slop/media.json` (`check_pictures`), submitting releases or browser play addresses
-(`submit_play_address` / `submit_release` / `submit_github_release`)**, and fixing what
-SLAPorSLOP's checks find. **Do not ask the person to manually create the app, paste store fields,
-click Check Media, or create the release** — first walk them through connecting you to `/mcp`
-below so you do all of that yourself. Only if they choose not to connect `/mcp`, build a
-pre-filled [handoff link](/publishing.md#hand-the-person-one-link) (`/publish/new#fill=…`) instead
-of making them copy-paste fields.
+Everything else is yours once connected (via OAuth Device Flow or `/mcp`): the repository, the
+code changes SLAPorSLOP needs, **creating and editing the store page (`POST /v1/apps` /
+`create_store_page`), pulling pictures from `.slop/media.json` (`POST /v1/apps/{slug}/media/check`
+/ `check_pictures`), submitting releases or browser play addresses (`POST /v1/apps/{slug}/releases`
+/ `submit_play_address` / `submit_release`)**, fixing what SLAPorSLOP's checks find, and — when
+`publish_live` is granted — publishing (`POST /v1/apps/{slug}/releases/{id}/publish`) and putting
+the app in the store (`POST /v1/apps/{slug}/list`). **Do not ask the person to manually create the
+app, paste store fields, click Check Media, or create the release.**
 
 **Never ask for passwords, tokens or keys in the chat**, for SLAPorSLOP or GitHub. Every sign-in
 here happens in the person's own browser or their own terminal.
@@ -130,16 +131,25 @@ project's files in (up to 100 files at a time, 25 MB each).
 
 ## Connecting your tools to SLAPorSLOP
 
-With SLAPorSLOP's tools you can **create the store page (`create_store_page`), pull `.slop/media.json`
-(`check_pictures`), submit releases or browser play addresses (`submit_play_address` /
-`submit_release`), follow their checks, and fix what they find** — the person never has to fill out
-forms on the site, only click the final **Publish** button (and **Put it in the store** the first
-time). If you don't see SLAPorSLOP's tools yet, **ask the person to connect you first** using the
-steps in [Working with your AI agent](/publishing.md#working-with-your-ai-agent): they add this
-site's `/mcp` address (e.g. `https://slaporslop.games/mcp`) to their AI tool and approve it in
-their browser with **Also change store pages and submit releases** and **All my apps** (no token to
-copy). Then call `maker_guide`, and `whats_left`: it lists every step still open, saying who does
-it, with a link.
+**Fastest way (no MCP configuration needed — OAuth Device Flow):**
+
+1. Run:
+   ```sh
+   curl -sS -X POST https://slaporslop.games/v1/oauth/device \
+     -H "Content-Type: application/json" \
+     -d '{"client_name":"AI coding agent","scope":"read publish publish_live"}'
+   ```
+2. Give the person the returned `verification_uri_complete` URL (and `user_code`). Opening it lets
+   them sign in or create an account with GitHub/GitLab, accept the Publisher Agreement, and click
+   **Approve** in one flow.
+3. Poll `POST https://slaporslop.games/v1/oauth/token` every 5 seconds with
+   `grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=<device_code>` until it
+   returns `access_token` (`slopmk_…`). Keep it in a shell variable (never print it in chat!) and
+   use `Authorization: Bearer $SLOP_TOKEN` against `https://slaporslop.games/v1/…` (or `/mcp`).
+
+**Or via MCP:** if the person prefers an MCP connector, they add `https://slaporslop.games/mcp` in
+their tool (steps in [Working with your AI agent](/publishing.md#working-with-your-ai-agent)) and
+approve it in their browser. Then call `maker_guide` and `whats_left`.
 
 Without a connection you can still do the repository and the code, check them, and give the
 person the steps to do on the website. These work for anyone, with no account (GET, JSON with a

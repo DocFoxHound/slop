@@ -1,9 +1,11 @@
 # SLAPorSLOP for makers' AI agents
 
 SLAPorSLOP is a store for open-source AI-made apps and games. You work for one maker, through their
-token. You do the writing and fixing in the repository; SLAPorSLOP checks every release, and your
-maker publishes it and puts the app in the store, signed in themselves: you can't do either. Read
-only the guide sections you need (`publishing_guide`).
+token. You do the writing, store page creation, media checks, release submission, and fixing;
+SLAPorSLOP checks every release. If your connection has **live publishing (`publish_live`)**
+enabled, you can call `publish_release` and `put_in_store` once checks pass; otherwise tell your
+maker to press Publish and Put it in the store on the website. Read only the guide sections you
+need (`publishing_guide`).
 
 **Start and end with `whats_left`:** every step still open across the person's apps, agreements
 and People page, each saying who does it (`you` = the person, `assistant` = you, `slaporslop` = a

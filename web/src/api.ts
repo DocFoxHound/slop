@@ -3145,6 +3145,8 @@ export interface AgentToken {
   id: string;
   name: string;
   scope: "read" | "publish";
+  /** Opt-in: may also publish ready releases and put draft apps in the store. */
+  publish_live?: boolean;
   /** App addresses; empty: all your apps. */
   apps: string[];
   people: boolean;
@@ -3228,9 +3230,18 @@ export interface GameSigninRequest {
 export interface AiConnectChoices {
   name: string;
   scope: AgentToken["scope"];
+  publish_live?: boolean;
   apps: string[];
   people: boolean;
   days: number;
+}
+
+/** An AI coding agent waiting for OAuth Device Flow approval (agent_oauth.rs `device_info`). */
+export interface AiDeviceRequest {
+  client_name: string;
+  user_code: string;
+  requested_scopes: string[];
+  expires_at: string;
 }
 
 /** A community build's fix offered to the original (crates/slop-api/src/offers.rs). */
@@ -5170,7 +5181,14 @@ export const api = {
   /** Everything linked to the account, as JSON text to save. */
   exportData: () => requestText("GET", "/v1/me/export"),
   agentTokens: () => request<AgentToken[]>("GET", "/v1/me/maker-tokens"),
-  createAgentToken: (body: { name: string; scope: AgentToken["scope"]; apps: string[]; people: boolean; days: number }) =>
+  createAgentToken: (body: {
+    name: string;
+    scope: AgentToken["scope"];
+    publish_live?: boolean;
+    apps: string[];
+    people: boolean;
+    days: number;
+  }) =>
     request<AgentToken & { secret: string; mcp_url: string }>(
       "POST",
       "/v1/me/maker-tokens",
@@ -5197,6 +5215,10 @@ export const api = {
     approve: (id: string, choices: AiConnectChoices) =>
       request<{ redirect_url: string }>("POST", `/v1/oauth/requests/${encodeURIComponent(id)}/approve`, choices),
     deny: (id: string) => request<{ redirect_url: string }>("POST", `/v1/oauth/requests/${encodeURIComponent(id)}/deny`),
+    deviceRequest: (code: string) => request<AiDeviceRequest>("GET", `/v1/oauth/device/${encodeURIComponent(code)}`),
+    deviceApprove: (code: string, choices: AiConnectChoices) =>
+      request<void>("POST", `/v1/oauth/device/${encodeURIComponent(code)}/approve`, choices),
+    deviceDeny: (code: string) => request<void>("POST", `/v1/oauth/device/${encodeURIComponent(code)}/deny`),
   },
   /** Fixes for the problems in an app's newest release. */
   fixes: (slug: string) =>

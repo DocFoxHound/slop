@@ -2494,19 +2494,11 @@ async fn the_maker_mcp_endpoint_speaks_json_rpc_within_the_tokens_limits(db: PgP
         assert_eq!(hints(name), (false, false), "{name}");
     }
     assert_eq!(hints("release_hold"), (true, false));
-    // Publishing a release and putting an app in the store are the maker's, signed in: no tool
-    // does either.
-    for t in tools {
-        let name = t["name"].as_str().unwrap();
-        assert!(
-            !matches!(
-                name,
-                "publish_release" | "publish" | "list_app" | "put_in_store"
-            ),
-            "{name}"
-        );
-    }
+    // Publishing a release and putting an app in the store are opt-in (publish_live) and marked
+    // destructive so clients ask first when configured to.
     for name in [
+        "publish_release",
+        "put_in_store",
         "update_store_page",
         "withdraw_release",
         "hold_at_release",

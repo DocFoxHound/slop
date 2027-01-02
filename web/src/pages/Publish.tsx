@@ -28,7 +28,6 @@ import {
   type DonationSettings,
 } from "../api";
 import { AppIcon, appIconProps } from "../components/AppIcon";
-import { EasyConnect } from "../components/AgentSetup";
 import { DonationsPanel } from "../components/DonationsManage";
 import { Fold, openFold } from "../components/Fold";
 import { HandoffError, HandoffNotice, HandoffWaiting, useHandoff } from "../components/Handoff";
@@ -51,7 +50,6 @@ import { InviteNotice } from "../components/Invite";
 import { NewAppLimitNotice } from "../components/NewAppLimit";
 import { useTermsGate } from "../components/Terms";
 import { APP_LABELS, appFill, forgetHandoff, type AppFields, type Fill, type HandoffLink } from "../handoff";
-import { mcpAddress } from "../agentSetup";
 import type { FirstAddress } from "./Releases";
 
 export function SignInFirst({ what, handoff = null }: { what: string; handoff?: HandoffLink | null }) {
@@ -77,7 +75,6 @@ export function SignInFirst({ what, handoff = null }: { what: string; handoff?: 
         </p>
         <CopyLine text={startPrompt(siteAddress(), "publish")} label="Copy the line for your AI assistant" />
       </div>
-      <EasyConnect mcpUrl={mcpAddress(siteAddress())} heading="h2" manageHref="/account/agents" />
     </div>
   );
 }
@@ -186,7 +183,6 @@ export function Publish() {
             walk you through the rest. Paste this in:
           </p>
           <CopyLine text={startPrompt(siteAddress(), "publish")} label="Copy the line for your AI assistant" />
-          <EasyConnect mcpUrl={mcpAddress(siteAddress())} heading="h2" manageHref="/account/agents" />
         </section>
       )}
       <PasskeyNotice />

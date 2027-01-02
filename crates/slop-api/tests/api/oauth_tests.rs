@@ -1226,3 +1226,253 @@ async fn a_connection_ending_says_to_approve_again_not_to_make_a_token(db: PgPoo
     assert!(body.contains("approve it in your browser"), "{body}");
     assert!(!body.contains("replacement"), "{body}");
 }
+
+#[sqlx::test(migrator = "slop_api::MIGRATOR")]
+async fn device_flow_and_opt_in_live_publish(db: PgPool) {
+    let app = oauth_app(db).await;
+    let (maker_id, maker) = app.user("Mia Maker", "US").await;
+    // Start a device flow with no prior client registration.
+    let res = app
+        .send(req(Method::POST, "/v1/oauth/device").json(json!({
+            "client_name": "Gemini CLI",
+            "scope": "read publish publish_live",
+        })))
+        .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let started = body_json(res).await;
+    let device_code = started["device_code"].as_str().unwrap().to_string();
+    let user_code = started["user_code"].as_str().unwrap().to_string();
+    assert!(device_code.starts_with("slopdc_"));
+    assert_eq!(
+        started["verification_uri_complete"],
+        format!("{SITE}/connect-ai/device?code={user_code}")
+    );
+
+    // Polling before approval: authorization_pending, then slow_down if polled immediately.
+    let poll = || async {
+        post_form(
+            &app,
+            "/v1/oauth/token",
+            &[
+                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                ("device_code", &device_code),
+            ],
+        )
+        .await
+    };
+    let r = poll().await;
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(r).await["error"], "authorization_pending");
+    let r = poll().await;
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(r).await["error"], "slow_down");
+
+    // Browser page loads request info (normalising case and hyphens).
+    let raw_code = user_code.replace('-', "").to_ascii_lowercase();
+    let info = body_json(
+        app.send(req(Method::GET, format!("/v1/oauth/device/{raw_code}")).cookie(&maker))
+            .await,
+    )
+    .await;
+    assert_eq!(info["client_name"], "Gemini CLI");
+    assert_eq!(info["user_code"], user_code);
+    assert_eq!(
+        info["requested_scopes"],
+        json!(["read", "publish", "publish_live"])
+    );
+
+    // Approving with publish requires the Publisher Agreement first.
+    sqlx::query("delete from legal_acceptances where user_id = $1 and kind = 'publisher'")
+        .bind(maker_id)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let approve_body = json!({
+        "name": "Gemini CLI",
+        "scope": "publish",
+        "publish_live": true,
+        "apps": [],
+        "people": false,
+        "days": 30,
+    });
+    let res = app
+        .send(
+            req(
+                Method::POST,
+                format!("/v1/oauth/device/{user_code}/approve"),
+            )
+            .cookie(&maker)
+            .json(approve_body.clone()),
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+    assert_eq!(body_json(res).await["error"]["code"], "terms_required");
+
+    let version: String = sqlx::query_scalar(
+        "select version from legal_documents where kind = 'publisher' and effective_at <= now() order by effective_at desc limit 1",
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let res = app
+        .send(
+            req(Method::POST, "/v1/me/legal/accept")
+                .cookie(&maker)
+                .json(json!({ "kind": "publisher", "version": version })),
+        )
+        .await;
+    assert!(res.status().is_success());
+    let res = app
+        .send(
+            req(
+                Method::POST,
+                format!("/v1/oauth/device/{user_code}/approve"),
+            )
+            .cookie(&maker)
+            .json(approve_body),
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+
+    // Poll succeeds and returns a working slopmk_ Bearer token; polling again fails.
+    let res = poll().await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let tokens = body_json(res).await;
+    let auth = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+    assert_eq!(tokens["scope"], "read publish publish_live");
+    assert_eq!(tokens["api_base"], format!("{SITE}/v1"));
+    assert_eq!(tokens["mcp_url"], format!("{SITE}/mcp"));
+    let again = poll().await;
+    assert_eq!(again.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(again).await["error"], "invalid_grant");
+
+    // Seed a draft app with a ready release (source checked, no must_fix) to test publish_live.
+    let app_id = Uuid::now_v7();
+    let release_id = Uuid::now_v7();
+    sqlx::query(
+        "insert into apps (id, slug, title, summary, description_md, kind, stage, status, visibility,
+                           maker_id, repo_url, license_spdx, min_age, platforms)
+         values ($1, 'dev-browser', 'Dev Browser', 'Quick test.', 'Desc.', 'game', 'beta', 'draft',
+                 'public', $2, 'https://github.com/mia/dev-browser', 'MIT', 0, array['browser'])",
+    )
+    .bind(app_id)
+    .bind(maker_id)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into releases (id, app_id, submitted_by, version, commit_sha, status, play_address,
+                               address_checks, repo_scan)
+         values ($1, $2, $3, '1.0.0', $4, 'ready', 'https://mia.github.io/dev-browser/',
+                 '{\"ok\":true,\"final_address\":\"https://mia.github.io/dev-browser/\",\"hops\":[]}'::jsonb,
+                 '{\"status\":\"checked\",\"findings\":[]}'::jsonb)",
+    )
+    .bind(release_id)
+    .bind(app_id)
+    .bind(maker_id)
+    .bind("a".repeat(40))
+    .execute(&app.db)
+    .await
+    .unwrap();
+
+    // A regular publish token (without publish_live) is STILL refused on publish and list.
+    let (_, draft_tokens) = connect(&app, &maker, choices("publish")).await;
+    let draft_only = bearer(&draft_tokens);
+    assert_eq!(
+        app.send(
+            req(
+                Method::POST,
+                format!("/v1/apps/dev-browser/releases/{release_id}/publish"),
+            )
+            .header("authorization", draft_only.clone()),
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.send(
+            req(Method::POST, "/v1/apps/dev-browser/list").header("authorization", draft_only),
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+
+    // The publish_live token publishes the ready release and puts the draft in the store.
+    let res = app
+        .send(
+            req(
+                Method::POST,
+                format!("/v1/apps/dev-browser/releases/{release_id}/publish"),
+            )
+            .header("authorization", auth.clone()),
+        )
+        .await;
+    let status = res.status();
+    let body = body_json(res).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "approved");
+
+    let res = app
+        .send(req(Method::POST, "/v1/apps/dev-browser/list").header("authorization", auth))
+        .await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    let app_status: String = sqlx::query_scalar("select status::text from apps where id = $1")
+        .bind(app_id)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(app_status, "listed");
+}
+
+#[sqlx::test(migrator = "slop_api::MIGRATOR")]
+async fn device_flow_denial_and_expiry(db: PgPool) {
+    let app = oauth_app(db).await;
+    let (_, maker) = app.user("Mia Maker", "US").await;
+    let started = body_json(
+        app.send(req(Method::POST, "/v1/oauth/device").json(json!({ "client_name": "Agent" })))
+            .await,
+    )
+    .await;
+    let device_code = started["device_code"].as_str().unwrap();
+    let user_code = started["user_code"].as_str().unwrap();
+    let res = app
+        .send(req(Method::POST, format!("/v1/oauth/device/{user_code}/deny")).cookie(&maker))
+        .await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    let polled = post_form(
+        &app,
+        "/v1/oauth/token",
+        &[
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ("device_code", device_code),
+        ],
+    )
+    .await;
+    assert_eq!(polled.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(polled).await["error"], "access_denied");
+
+    // Expired requests answer expired_token and are removed by cleanup.
+    sqlx::query("update agent_device_requests set expires_at = now() - interval '1 second'")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let polled = post_form(
+        &app,
+        "/v1/oauth/token",
+        &[
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ("device_code", device_code),
+        ],
+    )
+    .await;
+    assert_eq!(polled.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(polled).await["error"], "expired_token");
+    slop_api::cleanup::run_once(&app.db).await.unwrap();
+    let left: i64 = sqlx::query_scalar("select count(*) from agent_device_requests")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}

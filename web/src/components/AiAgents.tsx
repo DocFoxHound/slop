@@ -42,6 +42,7 @@ export function AiAgents({ notices, tokens }: { notices: Loaded<LegalNotice[]>; 
   const [accepting, setAccepting] = useState<string>();
   const [name, setName] = useState("");
   const [scope, setScope] = useState<AgentToken["scope"]>("publish");
+  const [publishLive, setPublishLive] = useState(false);
   const [only, setOnly] = useState<string[]>([]);
   const [people, setPeople] = useState(false);
   const [days, setDays] = useState(30);
@@ -59,6 +60,7 @@ export function AiAgents({ notices, tokens }: { notices: Loaded<LegalNotice[]>; 
     setReplacing(t);
     setName(t.name);
     setScope(t.scope);
+    setPublishLive(Boolean(t.publish_live));
     setOnly(t.apps.filter((a) => mine.size === 0 || mine.has(a)));
     setPeople(t.people);
     setDays(lifetimeOf(t));
@@ -73,7 +75,9 @@ export function AiAgents({ notices, tokens }: { notices: Loaded<LegalNotice[]>; 
     setError(undefined);
     try {
       // A publishing token needs the Publisher Agreement: shown here, then the token is made.
-      const t = await terms.guard(() => api.createAgentToken({ name, scope, apps: only, people, days }));
+      const t = await terms.guard(() =>
+        api.createAgentToken({ name, scope, publish_live: scope === "publish" && publishLive, apps: only, people, days }),
+      );
       setCreated(t);
       setName("");
       setReplacing(undefined);
@@ -208,6 +212,12 @@ export function AiAgents({ notices, tokens }: { notices: Loaded<LegalNotice[]>; 
             </select>
           </label>
         </div>
+        {scope === "publish" && (
+          <label className="check">
+            <input type="checkbox" checked={publishLive} onChange={(e) => setPublishLive(e.target.checked)} /> Also publish
+            checked releases and put apps in the store automatically (without you clicking Publish each time)
+          </label>
+        )}
         {scope === "publish" && !publisher.data?.accepted && (
           <p className="small muted">Publishing tokens need the Publisher Agreement: it's shown when you make the token.</p>
         )}
@@ -281,7 +291,8 @@ export function AiAgents({ notices, tokens }: { notices: Loaded<LegalNotice[]>; 
                 <div>
                   <b>{t.name}</b>{" "}
                   <span className="muted small">
-                    {t.scope === "publish" ? "publishes" : "looks"} · {t.apps.length ? t.apps.join(", ") : "all apps"}
+                    {t.scope === "publish" ? (t.publish_live ? "publishes live" : "publishes") : "looks"} ·{" "}
+                    {t.apps.length ? t.apps.join(", ") : "all apps"}
                     {t.people ? " · People" : ""}
                   </span>
                   {connected && (

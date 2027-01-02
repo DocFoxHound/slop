@@ -12,14 +12,14 @@
 
 ## Publishing
 
-- **MCP server (`/mcp`):** Connect your AI coding tool to `https://slaporslop.games/mcp` (OAuth in
-  browser; see `/publishing.md#working-with-your-ai-agent` or `/account/agents`) so the agent can
-  create the store page (`create_store_page`), pull `.slop/media.json` (`check_pictures`), run
-  source checks (`check_source`), and submit releases or browser play addresses
-  (`submit_play_address` / `submit_release`) itself — the maker only clicks the final **Publish**
-  button (and **Put it in the store** the first time). If not connected yet, tell the maker how to
-  connect `/mcp` first (or use a `/publish/new#fill=…` handoff link) rather than asking them to
-  fill out forms manually.
+- **Zero-config OAuth Device Flow (`POST /v1/oauth/device`) & MCP (`/mcp`):** Any coding agent can
+  connect with one browser click — call `POST /v1/oauth/device` with
+  `{"client_name":"…","scope":"read publish publish_live"}`, give the user
+  `verification_uri_complete` to sign in/up with GitHub or GitLab and click **Approve**, then poll
+  `POST /v1/oauth/token` (`grant_type=urn:ietf:params:oauth:grant-type:device_code`). With the
+  returned Bearer token (or an `/mcp` connection), create the store page, pull `.slop/media.json`,
+  submit releases/play addresses, and (when `publish_live` is granted) publish live and list the
+  app in the store automatically. Never ask the user to fill out forms manually.
 
 - [How to publish on SLAPorSLOP](/publishing.md): requirements, store pages, releases, Slop Build
   (GitHub Actions), maker signatures, Slop Pulse player counts (with code for Python, JS, Rust,
