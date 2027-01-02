@@ -35,7 +35,11 @@ async function noSeriousAxeViolations(page: Page) {
 
 test("Kids & Family: after Games on the bar and the front page; lists only apps rated for it, and says so", async ({ page }) => {
   await page.goto("/");
-  await expect(bar(page).locator(".store-nav-links a")).toHaveText(["Browse", "Discover", "Games", "Kids & Family", "Utilities"]);
+  const expectedBar =
+    Date.now() < Date.parse("2027-03-31T23:59:59Z")
+      ? ["Browse", "Discover", "Games", "Kids & Family", "Utilities", "Build-Off"]
+      : ["Browse", "Discover", "Games", "Kids & Family", "Utilities"];
+  await expect(bar(page).locator(".store-nav-links a")).toHaveText(expectedBar);
   const cats = page.locator(".cat-grid a.cat b");
   await expect(cats.nth(0)).toHaveText("Games");
   await expect(cats.nth(1)).toHaveText("Kids & Family");
