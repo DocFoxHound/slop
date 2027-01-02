@@ -76,7 +76,14 @@ export function AiAgents({ notices, tokens }: { notices: Loaded<LegalNotice[]>; 
     try {
       // A publishing token needs the Publisher Agreement: shown here, then the token is made.
       const t = await terms.guard(() =>
-        api.createAgentToken({ name, scope, publish_live: scope === "publish" && publishLive, apps: only, people, days }),
+        api.createAgentToken({
+          name,
+          scope,
+          ...(scope === "publish" && publishLive ? { publish_live: true } : {}),
+          apps: only,
+          people,
+          days,
+        }),
       );
       setCreated(t);
       setName("");

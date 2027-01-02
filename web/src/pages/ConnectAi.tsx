@@ -129,7 +129,7 @@ function DeviceApproveForm({ request, apps, who }: { request: AiDeviceRequest; a
     const choices: AiConnectChoices = {
       name: name.trim(),
       scope,
-      publish_live: scope === "publish" && publishLive,
+      ...(scope === "publish" && publishLive ? { publish_live: true } : {}),
       apps: only,
       people,
       days,
@@ -346,7 +346,7 @@ function ApproveForm({ id, request, apps, who }: { id: string; request: AiConnec
         api.aiConnect.approve(id, {
           name: name.trim(),
           scope,
-          publish_live: scope === "publish" && publishLive,
+          ...(scope === "publish" && publishLive ? { publish_live: true } : {}),
           apps: only,
           people,
           days,
