@@ -60,6 +60,48 @@ export function StatusBadge({ app }: { app: Pick<AppSummary, "status"> }) {
   return null;
 }
 
+/**
+ * Earned store verdict label from weighted % Slaps (matches catalog.rs `SLAP_MIN_PERCENT` /
+ * `SLOP_BELOW_PERCENT`, only once the app reaches the minimum vote count):
+ * - 80% or more: "slap"
+ * - under 20%: "slop"
+ * - otherwise (or too few votes): null
+ */
+export function verdictOf(notSlopPercent: number | null | undefined): "slap" | "slop" | null {
+  if (notSlopPercent === null || notSlopPercent === undefined) return null;
+  if (notSlopPercent >= 80) return "slap";
+  if (notSlopPercent < 20) return "slop";
+  return null;
+}
+
+/** Diagonal cross-border corner ribbon on app artwork when an app has earned SLAP or SLOP. */
+export function VerdictRibbon({ percent }: { percent: number | null | undefined }) {
+  const verdict = verdictOf(percent);
+  if (!verdict) return null;
+  return (
+    <span
+      className={`verdict-ribbon ${verdict}`}
+      title={verdict === "slap" ? "SLAP — 80% or more positive reviews" : "SLOP — under 20% positive reviews"}
+    >
+      {verdict === "slap" ? "SLAP" : "SLOP"}
+    </span>
+  );
+}
+
+/** Inline earned SLAP or SLOP badge for an app's store page header. */
+export function VerdictBadge({ percent }: { percent: number | null | undefined }) {
+  const verdict = verdictOf(percent);
+  if (!verdict) return null;
+  return (
+    <span
+      className={`badge verdict-${verdict}`}
+      title={verdict === "slap" ? "Earned SLAP label (80% or more positive reviews)" : "Earned SLOP label (under 20% positive reviews)"}
+    >
+      {verdict === "slap" ? "SLAP" : "SLOP"}
+    </span>
+  );
+}
+
 /** A store tile. `reason` says why it's recommended ("Because you like …"). */
 export function AppTile({ app, reason }: { app: AppSummary; reason?: string }) {
   const deadline = deadlineText(app);
@@ -69,6 +111,7 @@ export function AppTile({ app, reason }: { app: AppSummary; reason?: string }) {
     <Link className="tile" to={`/app/${app.slug}`}>
       <div className="tile-art">
         <Art app={app} withName={false} />
+        <VerdictRibbon percent={app.not_slop_percent} />
         <span className="stage-corner">
           <StageBadge app={app} />
           <StatusBadge app={app} />

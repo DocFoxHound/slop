@@ -3,20 +3,27 @@
 // store-browse.e2e.ts), Coming soon & beta,
 // Community builds, Made with people, and How ratings work.
 import type { Page } from "@playwright/test";
-import { expect, ids, test } from "./fixtures";
-import { delist, failApi, listedApp } from "./store-helpers";
+import { expect, ids, test, type Who } from "./fixtures";
+import { call, delist, failApi, listedApp } from "./store-helpers";
 
-// Vera's: a beta game with full controller support, and a coming-soon one.
+// Vera's: a beta game with full controller support, a coming-soon one, and a game voted SLOP (<20%).
 const beta = "gamepad-gulls";
 const soon = "tidepool-tales";
+const slopGame = "slop-swamp";
+const slopVoters: Who[] = ["moderator", "reviewer", "support", "finance", "security"];
 
 test.beforeAll(async () => {
   await listedApp(beta, "Gamepad Gulls", { who: "creative", stage: "beta", tags: ["platformer"], accessibility: ["controller"] });
   await listedApp(soon, "Tidepool Tales", { who: "creative", stage: "coming_soon", tags: ["visual-novel"] });
+  await listedApp(slopGame, "Slop Swamp", { who: "creative", tags: ["arcade"] });
+  for (const who of slopVoters) {
+    await call(who, "POST", `/v1/apps/${slopGame}/launch?platform=windows`);
+    await call(who, "POST", `/v1/apps/${slopGame}/vote`, { vote: "slop" });
+  }
 });
 
 test.afterAll(async () => {
-  await delist(beta, soon);
+  await delist(beta, soon, slopGame);
 });
 
 /** The tiles shown, by address (a tile with a picture shows no title of its own). */
@@ -81,13 +88,36 @@ test("search: each filter goes in the address and changes the results", async ({
   await shows(page, ["lantern-keep"], ["castle-rock", "pocket-golf"]);
   await select(page, "Slaps").selectOption("");
 
+  // Earned SLAP (80%+) and SLOP (<20%) corner ribbons, and filtering in or out by verdict label.
+  await expect(tile(page, "lantern-keep").locator(".tile-art .verdict-ribbon.slap")).toHaveText("SLAP");
+  await expect(tile(page, slopGame).locator(".tile-art .verdict-ribbon.slop")).toHaveText("SLOP");
+  await expect(tile(page, "castle-rock").locator(".tile-art .verdict-ribbon")).toHaveCount(0);
+
+  await select(page, "Verdict").selectOption({ label: "Only SLAP (80%+)" });
+  await expect(page).toHaveURL(/[?&]verdict=slap/);
+  await shows(page, ["lantern-keep"], [slopGame, "castle-rock"]);
+
+  await select(page, "Verdict").selectOption({ label: "Only SLOP (<20%)" });
+  await expect(page).toHaveURL(/[?&]verdict=slop/);
+  await shows(page, [slopGame], ["lantern-keep", "castle-rock"]);
+
+  await select(page, "Verdict").selectOption({ label: "Hide SLOP" });
+  await expect(page).toHaveURL(/[?&]verdict=not_slop/);
+  await shows(page, ["lantern-keep", "castle-rock"], [slopGame]);
+
+  await select(page, "Verdict").selectOption({ label: "Hide SLAP" });
+  await expect(page).toHaveURL(/[?&]verdict=not_slap/);
+  await shows(page, [slopGame, "castle-rock"], ["lantern-keep"]);
+  await select(page, "Verdict").selectOption("");
+
   await select(page, "Accessibility").selectOption({ label: "Full controller support" });
   await expect(page).toHaveURL(/[?&]accessibility=controller/);
   await shows(page, [beta], ["castle-rock", "lantern-keep"]);
 
   // Nonsense in the address is left out.
-  await page.goto("/search?not_slop=500&runs_on=mac&stage=nope");
+  await page.goto("/search?not_slop=500&verdict=bogus&runs_on=mac&stage=nope");
   await expect(select(page, "Slaps")).toHaveValue("");
+  await expect(select(page, "Verdict")).toHaveValue("");
   await expect(select(page, "Runs on")).toHaveValue("");
   await expect(tile(page, "castle-rock")).toHaveCount(1);
 });

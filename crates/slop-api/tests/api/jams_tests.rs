@@ -42,6 +42,10 @@ fn enter(cookie: &str, jam: &str, slug: &str) -> Req {
         .json(json!({ "app": slug }))
 }
 
+fn leave_app(cookie: &str, jam: &str, app: &str) -> Req {
+    req(Method::DELETE, format!("/v1/jams/{jam}/entry?app={app}")).cookie(cookie)
+}
+
 fn leave(cookie: &str, jam: &str) -> Req {
     req(Method::DELETE, format!("/v1/jams/{jam}/entry")).cookie(cookie)
 }
@@ -107,11 +111,13 @@ async fn the_theme_is_a_surprise_and_drafts_are_staffs(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "slop_api::MIGRATOR")]
-async fn a_maker_enters_one_new_app_of_their_own(db: PgPool) {
+async fn every_submitted_app_is_auto_entered_and_makers_can_have_multiple_entries(db: PgPool) {
     let app = test_app(db).await;
     let (_, admin) = make_admin(&app, "Ada").await;
     let (mia, mia_cookie) = app.user("Mia", "US").await;
     let (_, max) = app.user("Max", "US").await;
+    // Draft created before the Build-Off starts: eligible, not yet entered until listed or entered.
+    draft(&app, &mia_cookie, "early").await;
     jam(&app, &admin, "now", -1, 48, json!({})).await;
     jam(&app, &admin, "soon", 24, 48, json!({})).await;
     jam(&app, &admin, "old", -48, -1, json!({})).await;
@@ -120,7 +126,7 @@ async fn a_maker_enters_one_new_app_of_their_own(db: PgPool) {
         mia,
         "veteran",
         "released",
-        "new_listing_at = now() - interval '9 days'",
+        "new_listing_at = now() - interval '20 days'",
     )
     .await;
     listed_with(
@@ -131,12 +137,14 @@ async fn a_maker_enters_one_new_app_of_their_own(db: PgPool) {
         "status = 'draft', branch_kind = 'server', platforms = '{linux}', parent_app_id = (select id from apps where slug = 'veteran')",
     )
     .await;
+    // Drafts created while the Build-Off runs are entered automatically!
     draft(&app, &mia_cookie, "first").await;
     draft(&app, &mia_cookie, "second").await;
 
     let mine = page(&app, "now", Some(&mia_cookie)).await["mine"].clone();
-    assert_eq!(slugs(&mine["can_enter"]), ["second", "first"]);
-    assert_eq!(mine["entry"], Value::Null);
+    assert_eq!(slugs(&mine["entries"]), ["first", "second"]);
+    assert_eq!(mine["entry"]["slug"], "first");
+    assert_eq!(slugs(&mine["can_enter"]), ["early"]);
     // Not one that was already in the store, a server, someone else's, or none at all.
     for (cookie, slug) in [
         (&mia_cookie, "veteran"),
@@ -153,44 +161,85 @@ async fn a_maker_enters_one_new_app_of_their_own(db: PgPool) {
         assert_eq!(res.status(), StatusCode::CONFLICT, "{jam}");
     }
 
-    let res = app.send(enter(&mia_cookie, "now", "first")).await;
-    assert_eq!(res.status(), StatusCode::OK);
-    let entered = body_json(res).await;
-    assert_eq!(entered["mine"]["entry"]["slug"], "first");
-    assert_eq!(entered["mine"]["entry"]["in_store"], false);
-    // A draft doesn't show until it's in the store.
-    assert_eq!(slugs(&entered["apps"]), Vec::<&str>::new());
-    assert_eq!(entered["entries"], 0);
-    // The same again changes nothing; another is refused.
-    let again = app.send(enter(&mia_cookie, "now", "first")).await;
-    assert_eq!(again.status(), StatusCode::OK);
-    let other = app.send(enter(&mia_cookie, "now", "second")).await;
-    assert_eq!(other.status(), StatusCode::CONFLICT);
-
-    // Out, and another in.
+    // Re-entering is idempotent; entering another eligible app adds it alongside existing entries.
     assert_eq!(
-        app.send(leave(&mia_cookie, "now")).await.status(),
+        app.send(enter(&mia_cookie, "now", "first")).await.status(),
         StatusCode::OK
     );
-    let res = app.send(enter(&mia_cookie, "now", "second")).await;
-    assert_eq!(body_json(res).await["mine"]["entry"]["slug"], "second");
+    let entered = body_json(app.send(enter(&mia_cookie, "now", "early")).await).await;
+    assert_eq!(
+        slugs(&entered["mine"]["entries"]),
+        ["first", "second", "early"]
+    );
+    // Drafts don't show publicly until they're in the store.
+    assert_eq!(slugs(&entered["apps"]), Vec::<&str>::new());
+    assert_eq!(entered["entries"], 0);
+
+    // Taking one app out leaves the others entered.
+    let after = body_json(app.send(leave_app(&mia_cookie, "now", "first")).await).await;
+    assert_eq!(slugs(&after["mine"]["entries"]), ["second", "early"]);
+    assert_eq!(slugs(&after["mine"]["can_enter"]), ["first"]);
+
+    // Listing a previously-drafted app that was never entered auto-enters it; an opted-out app stays out.
+    draft(&app, &mia_cookie, "stay-out").await;
+    assert_eq!(
+        app.send(leave_app(&mia_cookie, "now", "stay-out"))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        list(&app, &mia_cookie, "stay-out").await,
+        StatusCode::NO_CONTENT
+    );
+    let after_list = page(&app, "now", Some(&mia_cookie)).await;
+    assert!(!slugs(&after_list["mine"]["entries"]).contains(&"stay-out"));
 }
 
 #[sqlx::test(migrator = "slop_api::MIGRATOR")]
-async fn two_entries_at_once_leave_one(db: PgPool) {
+async fn maker_can_only_win_one_prize_across_all_applications(db: PgPool) {
     let app = test_app(db).await;
     let (_, admin) = make_admin(&app, "Ada").await;
-    let (_, mia) = app.user("Mia", "US").await;
+    let (mia, mia_cookie) = app.user("Mia", "US").await;
     jam(&app, &admin, "now", -1, 48, json!({})).await;
-    draft(&app, &mia, "first").await;
-    draft(&app, &mia, "second").await;
-    let (a, b) = tokio::join!(
-        app.send(enter(&mia, "now", "first")),
-        app.send(enter(&mia, "now", "second"))
+    for slug in ["first", "second"] {
+        listed_with(&app, mia, slug, "released", "new_listing_at = now()").await;
+        assert_eq!(
+            app.send(enter(&mia_cookie, "now", slug)).await.status(),
+            StatusCode::OK
+        );
+    }
+    let prize = |slug: &str, p: Value| {
+        req(Method::PUT, format!("/v1/admin/jams/now/entries/{slug}"))
+            .cookie(&admin)
+            .json(json!({ "prize": p }))
+    };
+    assert_eq!(
+        app.send(prize("first", json!("1st Place"))).await.status(),
+        StatusCode::OK
     );
-    let mut got = [a.status(), b.status()];
-    got.sort();
-    assert_eq!(got, [StatusCode::OK, StatusCode::CONFLICT]);
+    // Awarding a second prize to another app by the same maker is refused.
+    let second_res = app.send(prize("second", json!("Best in Category"))).await;
+    assert_eq!(second_res.status(), StatusCode::CONFLICT);
+    let err = body_json(second_res).await;
+    assert!(
+        err["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("one prize across all of their applications"),
+        "{err}"
+    );
+    // Clearing the first prize lets staff award the second app instead.
+    assert_eq!(
+        app.send(prize("first", Value::Null)).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.send(prize("second", json!("Best in Category")))
+            .await
+            .status(),
+        StatusCode::OK
+    );
 }
 
 #[sqlx::test(migrator = "slop_api::MIGRATOR")]
@@ -312,6 +361,10 @@ async fn an_entry_skips_the_wait_once_where_staff_say_so(db: PgPool) {
     let app = test_app(db).await;
     let (_, admin) = make_admin(&app, "Ada").await;
     let (mia, cookie) = app.user("Mia", "US").await;
+    // Drafts created before the jams start aren't auto-entered yet.
+    for slug in ["first", "second"] {
+        draft(&app, &cookie, slug).await;
+    }
     jam(&app, &admin, "strict", -1, 48, json!({})).await;
     jam(&app, &admin, "easy", -1, 48, json!({ "skip_wait": true })).await;
     // Mia put an app in yesterday, before the jams: she waits.
@@ -323,11 +376,8 @@ async fn an_entry_skips_the_wait_once_where_staff_say_so(db: PgPool) {
         "new_listing_at = now() - interval '1 day'",
     )
     .await;
-    for slug in ["first", "second"] {
-        draft(&app, &cookie, slug).await;
-    }
     assert_eq!(list(&app, &cookie, "first").await, StatusCode::CONFLICT);
-    // Entering doesn't skip it by itself.
+    // Entering a jam without skip_wait doesn't skip the wait.
     app.send(enter(&cookie, "strict", "first")).await;
     assert_eq!(list(&app, &cookie, "first").await, StatusCode::CONFLICT);
     assert_eq!(
@@ -364,12 +414,7 @@ async fn an_entry_skips_the_wait_once_where_staff_say_so(db: PgPool) {
     )
     .await;
     draft(&app, &max_cookie, "max-entry").await;
-    assert_eq!(
-        app.send(enter(&max_cookie, "easy", "max-entry"))
-            .await
-            .status(),
-        StatusCode::OK
-    );
+    // Auto-entered into `easy` on draft creation!
     let ended = |ago: &'static str| {
         let db = app.db.clone();
         async move {

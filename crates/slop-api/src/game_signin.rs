@@ -32,7 +32,7 @@ use axum::{
     extract::{Path, Query, RawQuery, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
@@ -66,6 +66,14 @@ pub const LAUNCH_CODE_LIFETIME: Duration = Duration::minutes(15);
 const ACCESS_LIFETIME: Duration = Duration::hours(1);
 /// How long an ID token is valid: it's read at once, when the code is swapped.
 const ID_TOKEN_LIFETIME: Duration = Duration::minutes(10);
+/// How long a game's live presence ("Playing X", Join game) stays live without a refresh.
+pub const PRESENCE_LIFETIME: Duration = Duration::minutes(5);
+/// How long a friend-to-friend game invite stays open before expiring.
+pub const INVITE_LIFETIME: Duration = Duration::minutes(15);
+/// Maximum number of co-players a game can record in one recent-players batch.
+const MAX_RECENT_BATCH: usize = 32;
+/// How many game invites a player can send per hour (in-game + UI combined).
+const INVITES_PER_HOUR: i64 = 30;
 /// Return addresses a game may list.
 const MAX_RETURNS: usize = 10;
 /// The column the private key is sealed for (fields.rs).
@@ -112,12 +120,39 @@ pub fn client_routes() -> Router<AppState> {
         .route("/game-signin/jwks", get(jwks))
         .route("/game-signin/token", post(token))
         .route("/game-signin/userinfo", get(userinfo).post(userinfo))
+        .route("/game-signin/friends", get(game_friends))
+        .route(
+            "/game-signin/presence",
+            put(set_presence).delete(clear_presence),
+        )
+        .route(
+            "/game-signin/invites",
+            get(list_game_invites).post(send_game_invite),
+        )
+        .route("/game-signin/recent-players", post(record_recent_players))
         .route("/game-signin/pictures/{player_id}", get(picture))
 }
 
-/// The client endpoints that take POST (no cookies, so the CSRF check doesn't apply to them).
+/// CORS for game-facing sign-in & social endpoints (no cookies, Bearer/Basic auth only).
+pub fn cors() -> tower_http::cors::CorsLayer {
+    tower_http::cors::CorsLayer::new()
+        .allow_origin(tower_http::cors::Any)
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION])
+}
+
+/// The client endpoints that mutate state (no cookies, so the CSRF check doesn't apply to them).
 pub fn is_client_endpoint(method: &Method, path: &str) -> bool {
-    method == Method::POST && matches!(path, "/v1/game-signin/token" | "/v1/game-signin/userinfo")
+    matches!(
+        (method, path),
+        (
+            &Method::POST,
+            "/v1/game-signin/token"
+                | "/v1/game-signin/userinfo"
+                | "/v1/game-signin/invites"
+                | "/v1/game-signin/recent-players"
+        ) | (&Method::PUT | &Method::DELETE, "/v1/game-signin/presence")
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -130,6 +165,10 @@ async fn discovery(State(state): State<AppState>) -> Json<Value> {
         "authorization_endpoint": format!("{base}/authorize"),
         "token_endpoint": format!("{base}/token"),
         "userinfo_endpoint": format!("{base}/userinfo"),
+        "friends_endpoint": format!("{base}/friends"),
+        "presence_endpoint": format!("{base}/presence"),
+        "invites_endpoint": format!("{base}/invites"),
+        "recent_players_endpoint": format!("{base}/recent-players"),
         "jwks_uri": format!("{base}/jwks"),
         "scopes_supported": ["openid", "profile"],
         "response_types_supported": ["code"],
@@ -1332,40 +1371,159 @@ async fn redeem(
     })
 }
 
-/// The player's name and picture now (OpenID Connect UserInfo), with an access token.
-async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let invalid = || {
-        let mut res = (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": "invalid_token", "error_description": "the access token is wrong or expired, or the player said no" })),
-        )
-            .into_response();
-        res.headers_mut().insert(
-            header::WWW_AUTHENTICATE,
-            HeaderValue::from_static("Bearer error=\"invalid_token\""),
-        );
-        res
-    };
+fn invalid_bearer() -> Response {
+    let mut res = (
+        StatusCode::UNAUTHORIZED,
+        Json(json!({ "error": "invalid_token", "error_description": "the access token is wrong or expired, or the player said no" })),
+    )
+        .into_response();
+    res.headers_mut().insert(
+        header::WWW_AUTHENTICATE,
+        HeaderValue::from_static("Bearer error=\"invalid_token\""),
+    );
+    res
+}
+
+/// Validates a game access token from `Authorization: Bearer …` and returns `(app_id, user_id)`
+/// only while the player still allows this game and their account is open and not suspended.
+async fn authenticate_bearer(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<(Uuid, Uuid), Box<Response>> {
     let Some(token) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .map(str::trim)
     else {
-        return invalid();
+        return Err(Box::new(invalid_bearer()));
     };
     let row: Result<Option<(Uuid, Uuid)>, _> = sqlx::query_as(
         "select t.app_id, t.user_id from game_signin_tokens t
          join game_signin_clients c on c.app_id = t.app_id
+         join game_players p on p.app_id = t.app_id and p.user_id = t.user_id and p.allowed
+         join users u on u.id = t.user_id and u.closed_at is null and u.suspended_at is null
          where t.token_hash = $1 and t.expires_at > now()",
     )
     .bind(hash_token(token))
     .fetch_optional(&state.db)
     .await;
-    let (app_id, user_id) = match row {
-        Ok(Some(r)) => r,
-        Ok(None) => return invalid(),
-        Err(err) => return ApiError::from(err).into_response(),
+    match row {
+        Ok(Some(r)) => Ok(r),
+        Ok(None) => Err(Box::new(invalid_bearer())),
+        Err(err) => Err(Box::new(ApiError::from(err).into_response())),
+    }
+}
+
+/// Checks an opaque lobby/room join code set by a game (no control characters or whitespace).
+pub(crate) fn valid_join_code(raw: &str) -> ApiResult<String> {
+    let code = raw.trim();
+    if code.is_empty() || code.chars().count() > 200 {
+        return Err(ApiError::invalid(
+            "join_code",
+            "join_code must be 1 to 200 characters",
+        ));
+    }
+    if code.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(ApiError::invalid(
+            "join_code",
+            "join_code can't contain spaces or control characters",
+        ));
+    }
+    Ok(code.to_string())
+}
+
+/// Shared helper to send a friend-to-friend game invite (used by both the in-game API and the
+/// SLAPorSLOP Friends UI). Verifies friendship, blocks, and rate limits, and sends a notification.
+pub(crate) async fn create_game_invite(
+    state: &AppState,
+    app_id: Uuid,
+    from_user_id: Uuid,
+    to_user_id: Uuid,
+    join_code: &str,
+    message: &str,
+) -> ApiResult<(Uuid, OffsetDateTime)> {
+    if from_user_id == to_user_id {
+        return Err(ApiError::invalid("to_user_id", "you can't invite yourself"));
+    }
+    let join_code = valid_join_code(join_code)?;
+    let message = catalog::validate_text("message", message, 140, true)?;
+    if message.contains(['\n', '\r']) {
+        return Err(ApiError::invalid("message", "keep it to one line"));
+    }
+    let mut tx = state.db.begin().await?;
+    if !crate::friends::are_friends(&mut tx, from_user_id, to_user_id).await?
+        || crate::friends::blocked(&mut tx, from_user_id, to_user_id).await?
+    {
+        return Err(ApiError::Forbidden);
+    }
+    let open: bool = sqlx::query_scalar(
+        "select exists (select 1 from users where id = $1 and closed_at is null and suspended_at is null)",
+    )
+    .bind(to_user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !open {
+        return Err(ApiError::NotFound);
+    }
+    let sent_hour: i64 = sqlx::query_scalar(
+        "select count(*) from game_invites where from_user_id = $1 and created_at > now() - interval '1 hour'",
+    )
+    .bind(from_user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if sent_hour >= INVITES_PER_HOUR {
+        return Err(ApiError::Conflict(
+            "that's a lot of game invites for one hour; try again shortly".into(),
+        ));
+    }
+    let (from_name, app_title): (String, String) = sqlx::query_as(
+        "select u.display_name, a.title from users u, apps a where u.id = $1 and a.id = $2",
+    )
+    .bind(from_user_id)
+    .bind(app_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let id = Uuid::now_v7();
+    let expires_at: OffsetDateTime = sqlx::query_scalar(
+        "insert into game_invites (id, app_id, from_user_id, to_user_id, join_code, message, expires_at)
+         values ($1, $2, $3, $4, $5, $6, now() + $7)
+         returning expires_at",
+    )
+    .bind(id)
+    .bind(app_id)
+    .bind(from_user_id)
+    .bind(to_user_id)
+    .bind(&join_code)
+    .bind(&message)
+    .bind(INVITE_LIFETIME)
+    .fetch_one(&mut *tx)
+    .await?;
+    crate::notify::send(
+        &mut tx,
+        crate::notify::Notice {
+            user_id: to_user_id,
+            category: "friends",
+            title: format!("{from_name} invited you to play {app_title}"),
+            body: if message.is_empty() {
+                "Open Friends on SLAPorSLOP to join their game.".into()
+            } else {
+                message
+            },
+            link: "/friends#invites".into(),
+            collapse_key: Some(format!("game-invite:{from_user_id}:{app_id}")),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((id, expires_at))
+}
+
+/// The player's name and picture now (OpenID Connect UserInfo), with an access token.
+async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let (app_id, user_id) = match authenticate_bearer(&state, &headers).await {
+        Ok(ids) => ids,
+        Err(res) => return *res,
     };
     match player(&state.db, &state, app_id, user_id).await {
         Ok(Some(p)) => {
@@ -1379,8 +1537,391 @@ async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             res
         }
-        Ok(None) => invalid(),
+        Ok(None) => invalid_bearer(),
         Err(err) => ApiError::from(err).into_response(),
+    }
+}
+
+#[derive(Serialize)]
+struct GameFriend {
+    /// The friend's pairwise player ID in THIS game (matches their `sub`).
+    id: Uuid,
+    name: String,
+    picture: Option<String>,
+    playing_this_game: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<String>,
+    joinable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    join_code: Option<String>,
+}
+
+/// The signed-in player's SLAPorSLOP friends who have also signed into THIS game, with live
+/// presence & join code when they're playing this game and open to friends joining.
+async fn game_friends(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let (app_id, user_id) = match authenticate_bearer(&state, &headers).await {
+        Ok(ids) => ids,
+        Err(res) => return *res,
+    };
+    type Row = (
+        Uuid,
+        String,
+        Option<String>,
+        bool,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let rows: Result<Vec<Row>, _> = sqlx::query_as(
+        "select gp.player_id, u.display_name,
+                (select a.version from user_avatars a where a.user_id = u.id),
+                coalesce(pr.app_id = $1 and pr.expires_at > now(), false) as playing_this,
+                case when pr.app_id = $1 and pr.expires_at > now() then pr.status_text end,
+                case when pr.app_id = $1 and pr.expires_at > now() then pr.joinable_by end,
+                case when pr.app_id = $1 and pr.expires_at > now() then pr.join_code end
+         from friends f
+         join users u on u.id = case when f.user_a = $2 then f.user_b else f.user_a end
+         join game_players gp on gp.app_id = $1 and gp.user_id = u.id and gp.allowed
+         left join game_presence pr on pr.user_id = u.id
+         where $2 in (f.user_a, f.user_b)
+           and u.closed_at is null and u.suspended_at is null
+         order by playing_this desc, lower(u.display_name)",
+    )
+    .bind(app_id)
+    .bind(user_id)
+    .fetch_all(&state.db)
+    .await;
+    let rows = match rows {
+        Ok(r) => r,
+        Err(err) => return ApiError::from(err).into_response(),
+    };
+    let base = issuer(&state);
+    let friends: Vec<GameFriend> = rows
+        .into_iter()
+        .map(
+            |(id, name, ver, playing_this, status_text, joinable_by, code)| {
+                let joinable =
+                    playing_this && joinable_by.as_deref() == Some("friends") && code.is_some();
+                GameFriend {
+                    id,
+                    name,
+                    picture: ver.map(|v| format!("{base}/pictures/{id}?v={v}")),
+                    playing_this_game: playing_this,
+                    status: playing_this
+                        .then_some(status_text)
+                        .flatten()
+                        .filter(|s| !s.is_empty()),
+                    joinable,
+                    join_code: joinable.then_some(code).flatten(),
+                }
+            },
+        )
+        .collect();
+    let mut res = Json(json!({ "friends": friends })).into_response();
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PresenceBody {
+    #[serde(default)]
+    status: String,
+    join_code: Option<String>,
+    /// "friends" (default when join_code is given), "invite_only", or "none".
+    joinable_by: Option<String>,
+}
+
+/// Sets or refreshes the player's live game presence ("Playing X", optional Join game lobby code).
+async fn set_presence(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(b): Json<PresenceBody>,
+) -> Response {
+    let (app_id, user_id) = match authenticate_bearer(&state, &headers).await {
+        Ok(ids) => ids,
+        Err(res) => return *res,
+    };
+    let result: ApiResult<OffsetDateTime> = async {
+        let status = catalog::validate_text("status", &b.status, 120, true)?;
+        if status.contains(['\n', '\r']) {
+            return Err(ApiError::invalid("status", "keep it to one line"));
+        }
+        let join_code = match b.join_code.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(c) => Some(valid_join_code(c)?),
+            None => None,
+        };
+        let joinable_by = match b.joinable_by.as_deref() {
+            Some("friends") => "friends",
+            Some("invite_only") => "invite_only",
+            Some("none") => "none",
+            None => {
+                if join_code.is_some() {
+                    "friends"
+                } else {
+                    "none"
+                }
+            }
+            Some(_) => {
+                return Err(ApiError::invalid(
+                    "joinable_by",
+                    "use friends, invite_only, or none",
+                ));
+            }
+        };
+        let expires_at: OffsetDateTime = sqlx::query_scalar(
+            "insert into game_presence (user_id, app_id, status_text, join_code, joinable_by, updated_at, expires_at)
+             values ($1, $2, $3, $4, $5, now(), now() + $6)
+             on conflict (user_id) do update set
+                 app_id = excluded.app_id,
+                 status_text = excluded.status_text,
+                 join_code = excluded.join_code,
+                 joinable_by = excluded.joinable_by,
+                 updated_at = now(),
+                 expires_at = excluded.expires_at
+             returning expires_at",
+        )
+        .bind(user_id)
+        .bind(app_id)
+        .bind(&status)
+        .bind(&join_code)
+        .bind(joinable_by)
+        .bind(PRESENCE_LIFETIME)
+        .fetch_one(&state.db)
+        .await?;
+        Ok(expires_at)
+    }
+    .await;
+    match result {
+        Ok(expires_at) => {
+            let mut res = Json(json!({
+                "expires_at": expires_at.format(&time::format_description::well_known::Rfc3339).unwrap_or_default(),
+                "refresh_seconds": 120,
+            }))
+            .into_response();
+            res.headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            res
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
+/// Clears the player's live presence for this game (call on lobby leave or game exit).
+async fn clear_presence(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let (app_id, user_id) = match authenticate_bearer(&state, &headers).await {
+        Ok(ids) => ids,
+        Err(res) => return *res,
+    };
+    match sqlx::query("delete from game_presence where user_id = $1 and app_id = $2")
+        .bind(user_id)
+        .bind(app_id)
+        .execute(&state.db)
+        .await
+    {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => ApiError::from(err).into_response(),
+    }
+}
+
+#[derive(Serialize)]
+struct GameInviteItem {
+    id: Uuid,
+    from_player_id: Uuid,
+    from_name: String,
+    from_picture: Option<String>,
+    join_code: String,
+    message: String,
+    #[serde(with = "time::serde::rfc3339")]
+    created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    expires_at: OffsetDateTime,
+}
+
+/// Pending incoming game invites for the signed-in player in THIS game.
+async fn list_game_invites(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let (app_id, user_id) = match authenticate_bearer(&state, &headers).await {
+        Ok(ids) => ids,
+        Err(res) => return *res,
+    };
+    type Row = (
+        Uuid,
+        Uuid,
+        String,
+        Option<String>,
+        String,
+        String,
+        OffsetDateTime,
+        OffsetDateTime,
+    );
+    let rows: Result<Vec<Row>, _> = sqlx::query_as(
+        "select i.id, gp.player_id, u.display_name,
+                (select a.version from user_avatars a where a.user_id = u.id),
+                i.join_code, i.message, i.created_at, i.expires_at
+         from game_invites i
+         join users u on u.id = i.from_user_id and u.closed_at is null and u.suspended_at is null
+         join game_players gp on gp.app_id = i.app_id and gp.user_id = i.from_user_id and gp.allowed
+         where i.app_id = $1 and i.to_user_id = $2
+           and i.status = 'pending' and i.expires_at > now()
+           and not exists (select 1 from user_blocks b
+                           where (b.user_id = $2 and b.blocked_id = i.from_user_id)
+                              or (b.user_id = i.from_user_id and b.blocked_id = $2))
+         order by i.created_at desc
+         limit 20",
+    )
+    .bind(app_id)
+    .bind(user_id)
+    .fetch_all(&state.db)
+    .await;
+    let rows = match rows {
+        Ok(r) => r,
+        Err(err) => return ApiError::from(err).into_response(),
+    };
+    let base = issuer(&state);
+    let invites: Vec<GameInviteItem> = rows
+        .into_iter()
+        .map(
+            |(id, from_player_id, from_name, ver, join_code, message, created_at, expires_at)| {
+                GameInviteItem {
+                    id,
+                    from_player_id,
+                    from_name,
+                    from_picture: ver.map(|v| format!("{base}/pictures/{from_player_id}?v={v}")),
+                    join_code,
+                    message,
+                    created_at,
+                    expires_at,
+                }
+            },
+        )
+        .collect();
+    let mut res = Json(json!({ "invites": invites })).into_response();
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SendGameInviteBody {
+    to_player_id: Uuid,
+    join_code: String,
+    #[serde(default)]
+    message: String,
+}
+
+/// Sends a game invite from inside the game to a friend (identified by their pairwise `player_id`).
+async fn send_game_invite(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(b): Json<SendGameInviteBody>,
+) -> Response {
+    let (app_id, user_id) = match authenticate_bearer(&state, &headers).await {
+        Ok(ids) => ids,
+        Err(res) => return *res,
+    };
+    let result: ApiResult<(Uuid, OffsetDateTime)> = async {
+        let to_user_id: Option<Uuid> = sqlx::query_scalar(
+            "select user_id from game_players where app_id = $1 and player_id = $2 and allowed",
+        )
+        .bind(app_id)
+        .bind(b.to_player_id)
+        .fetch_optional(&state.db)
+        .await?;
+        let Some(to_user_id) = to_user_id else {
+            return Err(ApiError::NotFound);
+        };
+        create_game_invite(
+            &state,
+            app_id,
+            user_id,
+            to_user_id,
+            &b.join_code,
+            &b.message,
+        )
+        .await
+    }
+    .await;
+    match result {
+        Ok((id, expires_at)) => (
+            StatusCode::CREATED,
+            Json(json!({
+                "id": id,
+                "expires_at": expires_at.format(&time::format_description::well_known::Rfc3339).unwrap_or_default(),
+            })),
+        )
+            .into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecentPlayersBody {
+    /// Pairwise `player_id`s of people this player just played with in THIS game.
+    player_ids: Vec<Uuid>,
+}
+
+/// Records recently-played-with encounters using pairwise per-game IDs so players see each other
+/// under "Recently played with" on SLAPorSLOP and can send a friend request.
+async fn record_recent_players(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(b): Json<RecentPlayersBody>,
+) -> Response {
+    let (app_id, user_id) = match authenticate_bearer(&state, &headers).await {
+        Ok(ids) => ids,
+        Err(res) => return *res,
+    };
+    let result: ApiResult<usize> = async {
+        if b.player_ids.len() > MAX_RECENT_BATCH {
+            return Err(ApiError::invalid(
+                "player_ids",
+                format!("at most {MAX_RECENT_BATCH} players per request"),
+            ));
+        }
+        if b.player_ids.is_empty() {
+            return Ok(0);
+        }
+        let mut tx = state.db.begin().await?;
+        // Resolve pairwise player IDs for THIS game, excluding self, closed/suspended, and blocked.
+        let met_users: Vec<Uuid> = sqlx::query_scalar(
+            "select distinct gp.user_id
+             from game_players gp
+             join users u on u.id = gp.user_id and u.closed_at is null and u.suspended_at is null
+             where gp.app_id = $1 and gp.player_id = any($2) and gp.allowed and gp.user_id <> $3
+               and not exists (select 1 from user_blocks b
+                               where (b.user_id = $3 and b.blocked_id = gp.user_id)
+                                  or (b.user_id = gp.user_id and b.blocked_id = $3))",
+        )
+        .bind(app_id)
+        .bind(&b.player_ids)
+        .bind(user_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        for other in &met_users {
+            for (a, c) in [(user_id, *other), (*other, user_id)] {
+                sqlx::query(
+                    "insert into recent_players (user_id, met_user_id, app_id, last_played_at)
+                     values ($1, $2, $3, now())
+                     on conflict (user_id, met_user_id, app_id) do update
+                         set last_played_at = now()",
+                )
+                .bind(a)
+                .bind(c)
+                .bind(app_id)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(met_users.len())
+    }
+    .await;
+    match result {
+        Ok(recorded) => Json(json!({ "recorded": recorded })).into_response(),
+        Err(e) => e.into_response(),
     }
 }
 
@@ -1417,13 +1958,25 @@ pub async fn cleanup(db: &sqlx::PgPool) -> sqlx::Result<()> {
     sqlx::query("delete from game_signin_tokens where expires_at < now()")
         .execute(db)
         .await?;
+    sqlx::query("delete from game_presence where expires_at < now()")
+        .execute(db)
+        .await?;
+    sqlx::query("delete from game_invites where expires_at < now() - interval '1 day'")
+        .execute(db)
+        .await?;
+    sqlx::query("delete from recent_players where last_played_at < now() - interval '30 days'")
+        .execute(db)
+        .await?;
     Ok(())
 }
 
 /// What closing an account removes (account.rs `close`): the player's answers and IDs, codes and
-/// tokens, and sign-in for the games the account made.
+/// tokens, game social state, and sign-in for the games the account made.
 pub async fn close_account(conn: &mut sqlx::PgConnection, user_id: Uuid) -> sqlx::Result<()> {
     for sql in [
+        "delete from game_presence where user_id = $1",
+        "delete from game_invites where from_user_id = $1 or to_user_id = $1",
+        "delete from recent_players where user_id = $1 or met_user_id = $1",
         "delete from game_signin_requests where user_id = $1",
         "delete from game_signin_tokens where user_id = $1",
         "delete from game_players where user_id = $1",

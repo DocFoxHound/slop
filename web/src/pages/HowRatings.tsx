@@ -113,6 +113,11 @@ export function HowRatings() {
           <b>No rating below 5 votes.</b> A handful of votes says too little.
         </li>
         <li>
+          <b>Earned SLAP and SLOP tags:</b> once an app has at least 5 votes, a weighted rating of <b>80% or more</b> earns a{" "}
+          <b>SLAP</b> corner tag on its artwork, and <b>under 20%</b> earns a <b>SLOP</b> tag. You can filter the store to show
+          only SLAP or SLOP apps, or hide either label.
+        </li>
+        <li>
           <b>Over time:</b> each app page charts its rating month by month, weighted or unweighted.
         </li>
       </ul>

@@ -1,26 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Game jams (decided 2026-12-28): SLAPorSLOP sets a theme, the dates and the prizes; makers make
-//! something and enter it; players decide.
+//! Build-Offs / game jams (decided 2026-12-28, updated 2027-01-02): SLAPorSLOP sets a theme, the
+//! dates and the prizes; every eligible new application submitted while a Build-Off runs is
+//! entered automatically, and users may only win one prize across all of their applications.
 //!
-//! - **Staff make a jam** (Admin → Store) and publish it when it's ready. Everyone then sees its
-//!   dates, rules and prizes; the theme stays hidden until it starts, so nobody has a head start.
-//! - **Entering:** while the jam runs, a maker enters one of their own apps: one that wasn't in
-//!   the store when the jam started, one per maker per jam, and not a dedicated server. A draft
-//!   may enter, but only an app in the store shows, so it goes in like any other (its release
-//!   checked, its maker's agreement, everything). They can take it out until the jam ends.
+//! - **Staff make a Build-Off** (Admin → Store) and publish it when it's ready. Everyone then sees
+//!   its dates, rules and prizes; the theme stays hidden until it starts, so nobody has a head start.
+//! - **Entering:** while a Build-Off runs, every eligible new public app or game submitted or
+//!   listed in the store (not in the store before it started, not a dedicated server) is entered
+//!   automatically, and makers can also enter any other eligible draft or take an app out until it
+//!   ends. Only apps in the store show among the entries.
 //! - **The entries** are ordinary store pages, ranked by their rating (votes.rs), so the votes
 //!   are the ones that count everywhere, from people who played. An 18+ entry shows only to those
 //!   who see 18+ apps.
-//! - **Prizes** are staff's to give (`jam_entries.prize`); the maker is told. Paying them is done
-//!   outside SLAPorSLOP.
+//! - **Prizes** are staff's to give (`jam_entries.prize`); the maker is told. Users may only win
+//!   one prize across all of their applications in a Build-Off.
 //! - **The wait between new apps** (new_app_limit.rs) holds for entries too, unless staff let the
-//!   jam's entries skip it (`skip_wait`): then one app per maker goes in without waiting, and the
-//!   next waits from it as usual. An entry taken out stays on record (`gone_at`), so swapping it
-//!   for another doesn't skip the wait twice.
+//!   Build-Off's entries skip it (`skip_wait`): then one app per maker goes in without waiting, and
+//!   the next waits from it as usual. An entry taken out stays on record (`gone_at`), so swapping
+//!   it for another doesn't skip the wait twice.
 
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::HeaderMap,
     routing::{get, post, put},
 };
@@ -71,6 +72,33 @@ pub struct JamPrize {
     pub jam_slug: String,
     pub jam_title: String,
     pub prize: String,
+}
+
+/// Automatically enters an eligible newly created or newly listed public app into any currently
+/// running, published Build-Offs. Respects prior opt-outs (`on conflict do nothing`), so apps
+/// previously taken out by their maker or by staff stay out.
+pub(crate) async fn auto_enter_running(
+    tx: &mut sqlx::PgConnection,
+    app_id: Uuid,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "insert into jam_entries (jam_id, app_id)
+         select j.id, a.id
+         from jams j
+         join apps a on a.id = $1
+         where j.published
+           and now() >= j.starts_at
+           and now() < j.ends_at
+           and a.status <> 'delisted'
+           and a.visibility = 'public'
+           and a.branch_kind is distinct from 'server'
+           and (a.new_listing_at is null or a.new_listing_at >= j.starts_at)
+         on conflict (jam_id, app_id) do nothing",
+    )
+    .bind(app_id)
+    .execute(tx)
+    .await?;
+    Ok(())
 }
 
 /// The prizes an app won in published jams, newest jam first.
@@ -237,7 +265,7 @@ struct Entry {
     prize: Option<String>,
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Clone, Serialize, sqlx::FromRow)]
 struct OwnApp {
     slug: String,
     title: String,
@@ -248,9 +276,11 @@ struct OwnApp {
 /// The signed-in maker's side of a jam.
 #[derive(Serialize)]
 struct Mine {
-    /// What they entered.
+    /// All of the maker's apps currently entered in this jam.
+    entries: Vec<OwnApp>,
+    /// The first entered app (kept alongside `entries` for backwards compatibility).
     entry: Option<OwnApp>,
-    /// Their apps that can enter now. Empty once they've entered, and outside the jam's dates.
+    /// Their eligible apps not yet entered. Empty outside the jam's dates.
     can_enter: Vec<OwnApp>,
 }
 
@@ -277,18 +307,21 @@ const CAN_ENTER: &str = "a.maker_id = $1 and a.status <> 'delisted' and a.branch
 const IN_STORE: &str = "(a.status = 'listed' and a.visibility = 'public')";
 
 async fn load_mine(conn: &mut sqlx::PgConnection, jam: &Jam, user_id: Uuid) -> sqlx::Result<Mine> {
-    let entry: Option<OwnApp> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let entries: Vec<OwnApp> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "select a.slug, a.title, {IN_STORE} as in_store from jam_entries e join apps a on a.id = e.app_id
-         where e.jam_id = $2 and a.maker_id = $1 and e.gone_at is null order by e.entered_at limit 1"
+         where e.jam_id = $2 and a.maker_id = $1 and e.gone_at is null order by e.entered_at"
     )))
     .bind(user_id)
     .bind(jam.id)
-    .fetch_optional(&mut *conn)
+    .fetch_all(&mut *conn)
     .await?;
-    let can_enter = if entry.is_none() && phase(jam.starts_at, jam.ends_at) == Phase::Running {
+    let entry = entries.first().cloned();
+    let can_enter = if phase(jam.starts_at, jam.ends_at) == Phase::Running {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "select a.slug, a.title, {IN_STORE} as in_store from apps a join jams j on j.id = $2
-             where {CAN_ENTER} order by a.created_at desc limit 100"
+             where {CAN_ENTER}
+               and not exists (select 1 from jam_entries cur where cur.jam_id = j.id and cur.app_id = a.id and cur.gone_at is null)
+             order by a.created_at desc limit 100"
         )))
         .bind(user_id)
         .bind(jam.id)
@@ -297,7 +330,11 @@ async fn load_mine(conn: &mut sqlx::PgConnection, jam: &Jam, user_id: Uuid) -> s
     } else {
         Vec::new()
     };
-    Ok(Mine { entry, can_enter })
+    Ok(Mine {
+        entries,
+        entry,
+        can_enter,
+    })
 }
 
 async fn page(
@@ -412,16 +449,16 @@ async fn enter(
     let Some((app_id, allowed)) = app else {
         return Err(ApiError::invalid("app", "choose one of your own apps"));
     };
-    let mine = load_mine(&mut tx, &jam, user.id).await?;
-    if let Some(entry) = mine.entry {
-        if entry.slug == b.app.trim() {
-            tx.commit().await?;
-            return page(&state, Some(&user), &headers, &slug).await;
-        }
-        return Err(ApiError::Conflict(format!(
-            "You entered {}: one entry per maker. Take it out first to enter another.",
-            entry.title
-        )));
+    let already: bool = sqlx::query_scalar(
+        "select exists (select 1 from jam_entries where jam_id = $1 and app_id = $2 and gone_at is null)",
+    )
+    .bind(jam.id)
+    .bind(app_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if already {
+        tx.commit().await?;
+        return page(&state, Some(&user), &headers, &slug).await;
     }
     if !allowed {
         return Err(ApiError::invalid(
@@ -441,24 +478,43 @@ async fn enter(
     page(&state, Some(&user), &headers, &slug).await
 }
 
-/// The maker takes their entry out. It stays in the store.
+#[derive(Deserialize, Default)]
+struct LeaveQuery {
+    /// Optional app slug to remove just that one entry. Omit to remove all of the maker's entries.
+    app: Option<String>,
+}
+
+/// The maker takes an entry (or all of their entries) out. It stays in the store.
 async fn leave(
     State(state): State<AppState>,
     user: CurrentUser,
     headers: HeaderMap,
     Path(slug): Path<String>,
+    Query(q): Query<LeaveQuery>,
 ) -> ApiResult<Json<JamPage>> {
     person_only(&user)?;
     let mut tx = state.db.begin().await?;
     let jam = running(&mut tx, &user, &slug).await?;
-    sqlx::query(
-        "update jam_entries e set gone_at = now(), gone_by = 'maker', prize = null, shortlisted_at = null, shortlisted_by = null
-         from apps a where a.id = e.app_id and a.maker_id = $2 and e.jam_id = $1 and e.gone_at is null",
-    )
-    .bind(jam.id)
-    .bind(user.id)
-    .execute(&mut *tx)
-    .await?;
+    if let Some(app_slug) = q.app.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        sqlx::query(
+            "update jam_entries e set gone_at = now(), gone_by = 'maker', prize = null, shortlisted_at = null, shortlisted_by = null
+             from apps a where a.id = e.app_id and a.maker_id = $2 and a.slug = $3 and e.jam_id = $1 and e.gone_at is null",
+        )
+        .bind(jam.id)
+        .bind(user.id)
+        .bind(app_slug)
+        .execute(&mut *tx)
+        .await?;
+    } else {
+        sqlx::query(
+            "update jam_entries e set gone_at = now(), gone_by = 'maker', prize = null, shortlisted_at = null, shortlisted_by = null
+             from apps a where a.id = e.app_id and a.maker_id = $2 and e.jam_id = $1 and e.gone_at is null",
+        )
+        .bind(jam.id)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     page(&state, Some(&user), &headers, &slug).await
 }
@@ -838,6 +894,29 @@ async fn set_prize(
     let mut tx = state.db.begin().await?;
     let (jam_id, jam, app_id, title, maker, before, _) = entry(&mut tx, &slug, &app).await?;
     if before != prize {
+        if prize.is_some() {
+            // Users may only win one prize across all of their applications in a Build-Off.
+            sqlx::query("select 1 from users where id = $1 for update")
+                .bind(maker)
+                .execute(&mut *tx)
+                .await?;
+            let other: Option<(String, String)> = sqlx::query_as(
+                "select a.title, e.prize from jam_entries e join apps a on a.id = e.app_id
+                 where e.jam_id = $1 and a.maker_id = $2 and e.app_id <> $3
+                   and e.gone_at is null and e.prize is not null
+                 limit 1",
+            )
+            .bind(jam_id)
+            .bind(maker)
+            .bind(app_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some((other_title, other_prize)) = other {
+                return Err(ApiError::Conflict(format!(
+                    "{other_title} already won a prize in this Build-Off ({other_prize}): users may only win one prize across all of their applications. Clear that prize first to award this one."
+                )));
+            }
+        }
         sqlx::query("update jam_entries set prize = $3 where jam_id = $1 and app_id = $2")
             .bind(jam_id)
             .bind(app_id)

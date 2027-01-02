@@ -65,7 +65,7 @@ test("staff run a jam, a maker enters it, and players find the entry", async ({ 
   await maker.goto(`/publish/${app}/manage`);
   const panel = maker.getByRole("region", { name: `Build-Off: Tiny Worlds ${t}` });
   await panel.getByRole("button", { name: "Enter this app" }).click();
-  await expect(panel).toContainText("This app is your entry. It shows among the entries once it's in the store.");
+  await expect(panel).toContainText("This app is entered in the Build-Off. It shows among the entries once it's in the store.");
   await axe(maker);
   await maker.goto(`/publish/${app}/settings`);
   const badge = await openFold(maker, "Rating badge");
@@ -138,6 +138,9 @@ test("Spring 2027 Build-Off: closeable storefront banner and accessible landing 
   await expect(page.locator("#prizes")).toContainText("$100 each");
   await expect(page.locator("#prizes")).toContainText("$50 each");
   await expect(page.locator("#rules")).toContainText("Out of Beta by March 31, 2027");
+  await expect(page.locator("#rules")).toContainText("Every application submitted is entered");
+  await expect(page.locator("#rules")).toContainText("Users may only win one prize across all of their applications");
+  await expect(page.locator("#rules")).not.toContainText("One entry per maker");
   await expect(page.locator("#rules")).toContainText("donation box");
   await expect(page.getByRole("button", { name: "Copy Build-Off prompt for your AI agent" })).toBeVisible();
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();

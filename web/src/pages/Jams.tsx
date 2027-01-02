@@ -164,8 +164,8 @@ export function JamPage() {
               Rules
             </h2>
             <ul>
-              <li>Enter something new: an app or game that wasn't in the store before the Build-Off started.</li>
-              <li>One entry per maker. You can change it until the Build-Off ends.</li>
+              <li>Every eligible new application submitted during the Build-Off is entered automatically.</li>
+              <li>Users may only win one prize across all of their applications.</li>
               <li>Entries are ordinary store pages, open source and checked like any other. Only those in the store show here.</li>
               <li>Prizes are judged by SLAPorSLOP and awarded with a winner badge on the app's store page; players also rate entries Slaps or Slop.</li>
             </ul>
@@ -196,14 +196,14 @@ export function JamPage() {
   );
 }
 
-/** Entering, and what the maker entered. Only while the jam runs. */
+/** Entering, and what the maker entered. Only while the jam runs (or when they have entries). */
 function EnterPanel({ jam, signedIn, onChanged }: { jam: Jam; signedIn: boolean; onChanged: (jam: Jam) => void }) {
   const [app, setApp] = useState("");
   const entry = useJamEntry(jam.slug, onChanged);
   const mine = jam.mine;
-  const entered = mine?.entry;
+  const enteredList = mine?.entries ?? (mine?.entry ? [mine.entry] : []);
   const running = jam.phase === "running";
-  if (!running && !entered) return null;
+  if (!running && enteredList.length === 0) return null;
   const chosen = mine?.can_enter.find((a) => a.slug === app) ?? mine?.can_enter[0];
   const newAppPath = `/publish/new?jam=${encodeURIComponent(jam.slug)}`;
   const enter = (e: FormEvent) => {
@@ -212,34 +212,47 @@ function EnterPanel({ jam, signedIn, onChanged }: { jam: Jam; signedIn: boolean;
   };
   return (
     <section id="enter" className="panel panel-pad" aria-labelledby="jam-enter">
-      <h2 id="jam-enter">{entered ? "Your entry" : "Enter the Build-Off"}</h2>
-      {entered ? (
-        <>
-          <p>
-            <b>{entered.title}</b>
-            {entered.in_store ? (
-              <>
-                {" "}
-                is in. <Link to={`/app/${entered.slug}`}>See its page</Link>
-              </>
-            ) : (
-              <>
-                {running ? " isn't in the store yet, so it doesn't show here. " : " didn't show here: it isn't in the store. "}
-                <Link to={`/publish/${entered.slug}/manage`}>Put it in the store</Link>
-                {jam.skip_wait && ". Entries don't wait between new apps."}
-              </>
-            )}
-          </p>
-          {running && (
-            <button type="button" className="btn small" disabled={entry.busy} onClick={() => void entry.leave()}>
-              {entry.busy ? "Taking it out…" : "Take it out of the Build-Off"}
-            </button>
-          )}
-        </>
-      ) : !signedIn || !mine ? (
+      <h2 id="jam-enter">
+        {enteredList.length > 1 ? "Your entries" : enteredList.length === 1 ? "Your entry" : "Enter the Build-Off"}
+      </h2>
+      {enteredList.length > 0 && (
+        <ul className="plain">
+          {enteredList.map((item) => (
+            <li key={item.slug}>
+              <p>
+                <b>{item.title}</b>
+                {item.in_store ? (
+                  <>
+                    {" "}
+                    is in. <Link to={`/app/${item.slug}`}>See its page</Link>
+                  </>
+                ) : (
+                  <>
+                    {running ? " isn't in the store yet, so it doesn't show here. " : " didn't show here: it isn't in the store. "}
+                    <Link to={`/publish/${item.slug}/manage`}>Put it in the store</Link>
+                    {jam.skip_wait && ". Entries don't wait between new apps."}
+                  </>
+                )}
+              </p>
+              {running && (
+                <button
+                  type="button"
+                  className="btn small"
+                  disabled={entry.busy}
+                  onClick={() => void entry.leave(item.slug, item.title)}
+                >
+                  {entry.busy ? "Taking it out…" : `Take ${enteredList.length > 1 ? item.title : "it"} out of the Build-Off`}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!signedIn || !mine ? (
         <>
           <p className="muted">
-            Open-source browser games and Windows/Linux apps made with AI are welcome. Browser games take a few minutes to list.
+            Every eligible open-source browser game or Windows/Linux app you submit is entered automatically. Users may only win
+            one prize across all of their applications.
           </p>
           <div className="row-actions">
             <Link className="btn slime" to={`/signin?return_to=/jams/${jam.slug}`}>
@@ -250,10 +263,10 @@ function EnterPanel({ jam, signedIn, onChanged }: { jam: Jam; signedIn: boolean;
             </Link>
           </div>
         </>
-      ) : chosen ? (
+      ) : running && chosen ? (
         <form className="form" onSubmit={enter}>
           <label>
-            Your app
+            {enteredList.length > 0 ? "Enter another app" : "Your app"}
             <select value={chosen.slug} onChange={(e) => setApp(e.target.value)}>
               {mine.can_enter.map((a) => (
                 <option key={a.slug} value={a.slug}>
@@ -275,17 +288,21 @@ function EnterPanel({ jam, signedIn, onChanged }: { jam: Jam; signedIn: boolean;
             </Link>
           </div>
         </form>
-      ) : (
+      ) : running ? (
         <>
-          <p>You have nothing new to enter yet. Add what you're making as a draft, and we'll enter it in this Build-Off automatically.</p>
+          <p>
+            {enteredList.length > 0
+              ? "Every new application you submit is entered automatically. Users may only win one prize across all of their applications."
+              : "Every new application you submit is entered automatically. Add what you're making as a draft to get started."}
+          </p>
           <Link to={newAppPath} className="btn small slime">
-            Add your app
+            {enteredList.length > 0 ? "Add another app" : "Add your app"}
           </Link>
         </>
-      )}
-      {running && !entered && (
+      ) : null}
+      {running && (
         <Explain summary="Using an AI coding agent? Copy this prompt">
-          <p>Give this to Claude Code, Cursor, Gemini CLI or any coding agent to set up your repository and store page:</p>
+          <p>Give this to Claude Code, Antigravity, Cursor, Gemini CLI, Codex or any coding agent to set up your repository and store page:</p>
           <CopyLine text={jamAgentPrompt(siteAddress(), jam.slug)} label="Copy prompt for your AI agent" />
         </Explain>
       )}

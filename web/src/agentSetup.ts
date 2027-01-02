@@ -11,6 +11,9 @@
 //   claude.ai/oauth/claude-code-client-metadata.
 // - Claude on the web, desktop and phone (claude.com/docs/connectors/custom/add-unlisted):
 //   Customize → Connectors → Add custom connector, with the URL; Connect opens the sign-in.
+// - Antigravity CLI / App / IDE (antigravity.google/docs/mcp): `agy mcp add NAME URL`, then
+//   `/mcp` → Authenticate (or Plugins → Installed → MCP Servers → + → + Custom in the App).
+//   OAuth callback: https://antigravity.google/oauth-callback (in KNOWN_WEB_HOSTS).
 // - ChatGPT (developers.openai.com/apps-sdk/deploy/connect-chatgpt): chatgpt.com/plugins, +, Add
 //   custom MCP server, the URL, OAuth; then Create as a plugin.
 // - Codex CLI (learn.chatgpt.com/docs/extend/mcp; rust-v0.164.0): `codex mcp add NAME --url URL`,
@@ -19,6 +22,12 @@
 //   it signs in with OAuth when it connects.
 // - Gemini CLI (google-gemini/gemini-cli docs/tools/mcp-server.md; v0.65.0):
 //   `gemini mcp add --scope user --transport http NAME URL`, then `/mcp auth NAME`.
+// - VS Code / GitHub Copilot (code.visualstudio.com/docs/copilot/chat/mcp-servers): Command
+//   Palette → MCP: Add Server → HTTP → URL; signs in with OAuth automatically.
+// - Windsurf (docs.windsurf.com): `{"mcpServers": {NAME: {"serverUrl": URL}}}` in
+//   ~/.codeium/windsurf/mcp_config.json, then Refresh in Cascade MCP panel for OAuth.
+// - OpenCode (opencode.ai): `opencode mcp add NAME --url URL --global`, then
+//   `opencode mcp auth NAME` (supports Claude, GPT, Gemini, DeepSeek, Kimi, local LLMs).
 // - Grok Build (docs.x.ai/build/features/mcp-servers): `grok mcp add --transport http NAME URL`;
 //   it opens the browser on first use (or `/mcps`, then i).
 //
@@ -29,26 +38,55 @@
 // and connects to the maker MCP server; a staff member's (`slopadm_…`, Admin → AI reviewers) goes
 // in SLOP_ADMIN_TOKEN and connects to the admin one (`SETUPS`).
 //
-// Checked against the tools themselves (2026-10-25):
+// Checked against the tools themselves:
 // - Claude Code (code.claude.com/docs/en/mcp; tried with 2.1.301): `claude mcp add` stores the
 //   header as typed, and expands `${VAR}` in a server's url and headers when it connects, for
 //   user-scoped servers in ~/.claude.json too. Single quotes keep the shell (bash, zsh, PowerShell)
 //   from putting the token itself into the config.
+// - Antigravity CLI (`agy mcp add --help`, antigravity.google/docs/mcp): flags must precede
+//   `<name>`, and `~/.gemini/config/mcp_config.json` stores static header values (no runtime
+//   `${VAR}` expansion), so double quotes let the user's own terminal expand `$VAR` (bash/zsh) or
+//   `$env:VAR` (PowerShell) when saving — still keeping the token out of AI chats.
+// - Gemini CLI (google-gemini/gemini-cli): `gemini mcp add --scope user --transport http …
+//   --header 'Authorization: Bearer ${VAR}'`; `~/.gemini/settings.json` expands `${VAR}` at runtime.
 // - Codex CLI (learn.chatgpt.com/docs/extend/mcp; `codex mcp add --help`, 0.163.0):
 //   `--bearer-token-env-var` stores `bearer_token_env_var = "SLOP_TOKEN"` in ~/.codex/config.toml.
+// - Cursor (cursor.com/docs/mcp): `~/.cursor/mcp.json` expands `${env:VAR}` in `headers`.
+// - VS Code / GitHub Copilot (code.visualstudio.com): user `mcp.json` uses `"servers"` with
+//   `"type": "http"` and `${env:VAR}` in `headers`.
+// - Windsurf (docs.windsurf.com): `~/.codeium/windsurf/mcp_config.json` uses `serverUrl` and
+//   `${env:VAR}` in `headers`.
+// - OpenCode (opencode.ai): `opencode mcp add NAME --url URL --global --header 'Authorization=Bearer {env:VAR}'`
+//   or `opencode.json` with `"type": "remote"`, `"oauth": false`, and `{env:VAR}` in `headers`.
 // - Grok Build (docs.x.ai/build/features/mcp-servers): `grok mcp add --transport http … --header`,
 //   with `${VAR}` expanded in headers when the config loads.
 
 /** The AI tools the easy way covers. */
-export type EasyTool = "claude-code" | "claude" | "chatgpt" | "codex" | "cursor" | "gemini" | "grok" | "other";
+export type EasyTool =
+  | "claude-code"
+  | "claude"
+  | "antigravity"
+  | "chatgpt"
+  | "codex"
+  | "cursor"
+  | "gemini"
+  | "vscode"
+  | "windsurf"
+  | "opencode"
+  | "grok"
+  | "other";
 
 export const EASY_TOOLS: { id: EasyTool; label: string }[] = [
   { id: "claude-code", label: "Claude Code" },
   { id: "claude", label: "Claude app" },
+  { id: "antigravity", label: "Antigravity (agy)" },
   { id: "chatgpt", label: "ChatGPT" },
   { id: "codex", label: "Codex" },
   { id: "cursor", label: "Cursor" },
   { id: "gemini", label: "Gemini CLI" },
+  { id: "vscode", label: "VS Code / Copilot" },
+  { id: "windsurf", label: "Windsurf" },
+  { id: "opencode", label: "OpenCode" },
   { id: "grok", label: "Grok Build" },
   { id: "other", label: "Other AI tools" },
 ];
@@ -69,10 +107,14 @@ export function easyCommand(tool: EasyTool, mcpUrl: string): string | undefined 
   switch (tool) {
     case "claude-code":
       return `claude mcp add --transport http --scope user ${EASY_SERVER} ${mcpUrl}`;
+    case "antigravity":
+      return `agy mcp add ${EASY_SERVER} ${mcpUrl}`;
     case "codex":
       return `codex mcp add ${EASY_SERVER} --url ${mcpUrl}`;
     case "gemini":
       return `gemini mcp add --scope user --transport http ${EASY_SERVER} ${mcpUrl}`;
+    case "opencode":
+      return `opencode mcp add ${EASY_SERVER} --url ${mcpUrl} --global`;
     case "grok":
       return `grok mcp add --transport http ${EASY_SERVER} ${mcpUrl}`;
     default:
@@ -85,10 +127,14 @@ export function signInCommand(tool: EasyTool): string | undefined {
   switch (tool) {
     case "claude-code":
       return `claude mcp login ${EASY_SERVER}`;
+    case "antigravity":
+      return `/mcp`;
     case "codex":
       return `codex mcp login ${EASY_SERVER}`;
     case "gemini":
       return `/mcp auth ${EASY_SERVER}`;
+    case "opencode":
+      return `opencode mcp auth ${EASY_SERVER}`;
     default:
       return undefined;
   }
@@ -99,8 +145,23 @@ export function cursorConfig(mcpUrl: string): string {
   return JSON.stringify({ mcpServers: { [EASY_SERVER]: { url: mcpUrl } } }, null, 2);
 }
 
+/** Windsurf's mcp_config.json entry for browser OAuth. */
+export function windsurfConfig(mcpUrl: string): string {
+  return JSON.stringify({ mcpServers: { [EASY_SERVER]: { serverUrl: mcpUrl } } }, null, 2);
+}
+
 export type SetupOs = "windows" | "macos" | "linux";
-export type SetupTool = "claude" | "codex" | "grok" | "other";
+export type SetupTool =
+  | "claude"
+  | "antigravity"
+  | "gemini"
+  | "codex"
+  | "cursor"
+  | "vscode"
+  | "windsurf"
+  | "opencode"
+  | "grok"
+  | "other";
 
 export const OSES: { id: SetupOs; label: string }[] = [
   { id: "windows", label: "Windows" },
@@ -110,7 +171,13 @@ export const OSES: { id: SetupOs; label: string }[] = [
 
 export const TOOLS: { id: SetupTool; label: string }[] = [
   { id: "claude", label: "Claude Code" },
+  { id: "antigravity", label: "Antigravity (agy)" },
+  { id: "gemini", label: "Gemini CLI" },
   { id: "codex", label: "Codex (OpenAI)" },
+  { id: "cursor", label: "Cursor" },
+  { id: "vscode", label: "VS Code / Copilot" },
+  { id: "windsurf", label: "Windsurf" },
+  { id: "opencode", label: "OpenCode" },
   { id: "grok", label: "Grok Build (xAI)" },
   { id: "other", label: "Other AI tools" },
 ];
@@ -194,18 +261,34 @@ export function checkCommand(os: SetupOs, kind: SetupKind = MAKER): string {
 }
 
 /**
- * Connects a tool to SLAPorSLOP's MCP address using the variable, never the token. The same on every
- * system (PowerShell reads single quotes the way bash and zsh do). Undefined: no command for it.
+ * Connects a tool to SLAPorSLOP's MCP address using the variable, never the token.
+ * Undefined: no CLI command for it (configured via settings JSON instead).
  */
-export function connectCommand(tool: SetupTool, mcpUrl: string, kind: SetupKind = MAKER): string | undefined {
+export function connectCommand(
+  tool: SetupTool,
+  mcpUrl: string,
+  kind: SetupKind = MAKER,
+  os: SetupOs = "linux",
+): string | undefined {
   const { variable: v, server } = kind;
   switch (tool) {
     case "claude":
       return `claude mcp add --transport http --scope user ${server} ${mcpUrl} --header 'Authorization: Bearer \${${v}}'`;
+    case "antigravity": {
+      const ref = os === "windows" ? `$env:${v}` : `$${v}`;
+      return `agy mcp add --type http -H "Authorization: Bearer ${ref}" ${server} ${mcpUrl}`;
+    }
+    case "gemini":
+      return `gemini mcp add --scope user --transport http ${server} ${mcpUrl} --header 'Authorization: Bearer \${${v}}'`;
     case "codex":
       return `codex mcp add ${server} --url ${mcpUrl} --bearer-token-env-var ${v}`;
+    case "opencode":
+      return `opencode mcp add ${server} --url ${mcpUrl} --global --header 'Authorization=Bearer {env:${v}}'`;
     case "grok":
       return `grok mcp add --transport http ${server} ${mcpUrl} --header 'Authorization: Bearer \${${v}}'`;
+    case "cursor":
+    case "vscode":
+    case "windsurf":
     case "other":
       return undefined;
   }
@@ -214,6 +297,75 @@ export function connectCommand(tool: SetupTool, mcpUrl: string, kind: SetupKind 
 /** Codex's config file, for anyone who'd rather edit it than run `codex mcp add`. */
 export function codexConfig(mcpUrl: string, kind: SetupKind = MAKER): string {
   return `[mcp_servers.${kind.server}]\nurl = "${mcpUrl}"\nbearer_token_env_var = "${kind.variable}"`;
+}
+
+/** Cursor's ~/.cursor/mcp.json entry using its `${env:VAR}` interpolation. */
+export function cursorTokenConfig(mcpUrl: string, kind: SetupKind = MAKER): string {
+  return JSON.stringify(
+    {
+      mcpServers: {
+        [kind.server]: {
+          url: mcpUrl,
+          headers: { Authorization: `Bearer \${env:${kind.variable}}` },
+        },
+      },
+    },
+    null,
+    2,
+  );
+}
+
+/** VS Code / GitHub Copilot user mcp.json entry using `${env:VAR}` interpolation. */
+export function vscodeTokenConfig(mcpUrl: string, kind: SetupKind = MAKER): string {
+  return JSON.stringify(
+    {
+      servers: {
+        [kind.server]: {
+          type: "http",
+          url: mcpUrl,
+          headers: { Authorization: `Bearer \${env:${kind.variable}}` },
+        },
+      },
+    },
+    null,
+    2,
+  );
+}
+
+/** Windsurf's mcp_config.json entry using `serverUrl` and `${env:VAR}` interpolation. */
+export function windsurfTokenConfig(mcpUrl: string, kind: SetupKind = MAKER): string {
+  return JSON.stringify(
+    {
+      mcpServers: {
+        [kind.server]: {
+          serverUrl: mcpUrl,
+          headers: { Authorization: `Bearer \${env:${kind.variable}}` },
+        },
+      },
+    },
+    null,
+    2,
+  );
+}
+
+/** OpenCode's opencode.json entry for a token-authenticated remote MCP server. */
+export function opencodeTokenConfig(mcpUrl: string, kind: SetupKind = MAKER): string {
+  return JSON.stringify(
+    {
+      mcp: {
+        servers: {
+          [kind.server]: {
+            type: "remote",
+            url: mcpUrl,
+            oauth: false,
+            headers: { Authorization: `Bearer {env:${kind.variable}}` },
+          },
+        },
+      },
+    },
+    null,
+    2,
+  );
 }
 
 /** What to ask the AI once a maker's token is connected: no token needed. */

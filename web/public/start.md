@@ -68,7 +68,7 @@ GitHub may ask them to set up two-factor sign-in, which is worth doing.
 
 ### 2. If you can run commands on their computer
 
-(Claude Code, Codex, Cursor, Grok Build and other coding agents.)
+(Claude Code, Antigravity `agy`, Gemini CLI, Codex, Cursor, VS Code / Copilot, Windsurf, OpenCode, Grok Build and other coding agents.)
 
 1. **Git:** check with `git --version`. If it's missing, install it: Windows
    `winget install --id Git.Git -e`; macOS `xcode-select --install`; Linux the system's package

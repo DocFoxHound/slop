@@ -838,6 +838,7 @@ async fn launch_app(
     desktop: State<'_, Desktop>,
     slug: String,
     normal_once: Option<bool>,
+    join_code: Option<String>,
 ) -> CommandResult<Launched> {
     let revocations = desktop.library.revocations_for_launch(&desktop.api).await;
     let sandbox = if normal_once == Some(true) {
@@ -898,6 +899,14 @@ async fn launch_app(
                 command.env("SLOP_SIGNIN_CODE", code);
             }
         }
+    }
+    // Join game / Invite to game: pass the friend's lobby/room code via SLOP_JOIN_CODE.
+    if let Some(code) = join_code.as_deref().map(str::trim).filter(|c| {
+        !c.is_empty()
+            && c.chars().count() <= 200
+            && !c.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+    }) {
+        command.env("SLOP_JOIN_CODE", code);
     }
     // The last lines it writes, offered for a bug report if it crashes (slop-client output.rs).
     command

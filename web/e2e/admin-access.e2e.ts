@@ -47,11 +47,25 @@ test("AI reviewer tokens: made with a scope and an expiry, set up without the to
       `claude mcp add --transport http --scope user slop-admin ${server.url}/v1/admin/mcp --header 'Authorization: Bearer \${SLOP_ADMIN_TOKEN}'`,
     ),
   ).toBeVisible();
+  const computers = setup.getByRole("tablist", { name: "Your computer" });
+  await tools.getByRole("tab", { name: "Antigravity (agy)" }).click();
+  await computers.getByRole("tab", { name: "Windows" }).click();
+  await expect(
+    setup.getByText(
+      `agy mcp add --type http -H "Authorization: Bearer $env:SLOP_ADMIN_TOKEN" slop-admin ${server.url}/v1/admin/mcp`,
+    ),
+  ).toBeVisible();
+  await computers.getByRole("tab", { name: "Linux" }).click();
+  await expect(
+    setup.getByText(
+      `agy mcp add --type http -H "Authorization: Bearer $SLOP_ADMIN_TOKEN" slop-admin ${server.url}/v1/admin/mcp`,
+    ),
+  ).toBeVisible();
   await tools.getByRole("tab", { name: "Codex (OpenAI)" }).click();
   await expect(
     setup.getByText(`codex mcp add slop-admin --url ${server.url}/v1/admin/mcp --bearer-token-env-var SLOP_ADMIN_TOKEN`),
   ).toBeVisible();
-  for (const tool of ["Grok Build (xAI)", "Other AI tools"]) {
+  for (const tool of ["Gemini CLI", "Cursor", "VS Code / Copilot", "Windsurf", "OpenCode", "Grok Build (xAI)", "Other AI tools"]) {
     await tools.getByRole("tab", { name: tool }).click();
     await expect(setup.locator("pre").filter({ hasText: secret })).toHaveCount(2);
   }

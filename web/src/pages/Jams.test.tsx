@@ -50,17 +50,23 @@ const show = () =>
   );
 
 describe("a jam's page", () => {
-  it("enters the app chosen", async () => {
+  it("enters multiple apps and shows the one-prize-per-user rule", async () => {
     vi.spyOn(api.jams, "one").mockResolvedValue(jam);
     const enter = vi.spyOn(api.jams, "enter").mockResolvedValue({
       ...jam,
-      mine: { entry: { slug: "reef", title: "Reef", in_store: true }, can_enter: [] },
+      mine: {
+        entries: [{ slug: "reef", title: "Reef", in_store: true }],
+        entry: { slug: "reef", title: "Reef", in_store: true },
+        can_enter: [{ slug: "pond", title: "Pond", in_store: false }],
+      },
     });
     show();
-    fireEvent.change(await screen.findByLabelText("Your app"), { target: { value: "reef" } });
+    expect(await screen.findByText("Users may only win one prize across all of their applications.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Your app"), { target: { value: "reef" } });
     fireEvent.click(screen.getByRole("button", { name: "Enter" }));
     await screen.findByRole("heading", { name: "Your entry" });
     expect(enter).toHaveBeenCalledWith("tiny", "reef");
+    expect(screen.getByLabelText("Enter another app")).toBeTruthy();
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Reef is entered."));
   });
 

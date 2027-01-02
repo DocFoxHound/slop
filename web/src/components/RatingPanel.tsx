@@ -13,6 +13,7 @@ import { isDesktop } from "../platform";
 import { useLaunched } from "./AppUpdates";
 import { LineChart, UpDownBars } from "./Charts";
 import { InlineIcon, VoteLabel } from "./StoreIcons";
+import { VerdictBadge } from "./ui";
 
 function shortDay(day: string) {
   return day.slice(5);
@@ -201,6 +202,7 @@ export function RatingHeader({
       <div className="rating-head-score">
         {r.percent_weighted !== null ? (
           <>
+            <VerdictBadge percent={r.percent_weighted} />{" "}
             <span className={`rating-big ${tone(r.percent_weighted)}`}>{r.percent_weighted}% Slaps</span>{" "}
             <span className="rating-head-label">
               {r.label && <b>{r.label}</b>}

@@ -108,11 +108,13 @@ const DOCUMENT_MIN_AGE: StdDuration = StdDuration::from_secs(60);
 const DOCUMENT_DEFAULT_AGE: StdDuration = StdDuration::from_secs(3600);
 
 /// Return addresses the approval page doesn't warn about: the AI services' own (from their
-/// documentation and descriptions, checked 2026-10-27; see `web/src/agentSetup.ts`).
+/// documentation and descriptions; see `web/src/agentSetup.ts`).
 const KNOWN_WEB_HOSTS: &[&str] = &[
     "claude.ai",
     "claude.com",
     "chatgpt.com",
+    "antigravity.google",
+    "antigravity.google.com",
     "vscode.dev",
     "insiders.vscode.dev",
     "www.cursor.com",

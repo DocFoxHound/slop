@@ -434,12 +434,20 @@ struct ListQuery {
     upcoming: Option<bool>,
     /// At least this weighted % Slaps (apps without enough votes don't match).
     min_not_slop: Option<i32>,
+    /// Earned verdict tag filter: `slap` (80%+), `slop` (<20%), `not_slop` (hide SLOP),
+    /// or `not_slap` (hide SLAP).
+    verdict: Option<String>,
     /// Has every one of these accessibility features (comma-separated, label.rs `FEATURES`).
     accessibility: Option<String>,
     sort: Option<Sort>,
     limit: Option<i64>,
     offset: Option<i64>,
 }
+
+/// Weighted % Slaps that earns the "SLAP" badge (from `votes::MIN_VOTES` votes).
+pub const SLAP_MIN_PERCENT: i32 = 80;
+/// Weighted % Slaps strictly below this earns the "SLOP" badge (from `votes::MIN_VOTES` votes).
+pub const SLOP_BELOW_PERCENT: i32 = 20;
 
 #[derive(Serialize)]
 struct AppPage {
@@ -622,6 +630,32 @@ async fn list_apps(
         )
         .push_bind(f64::from(min.clamp(0, 100)))
         .push(" from votes v where v.app_id = a.id)");
+    }
+    if let Some(verdict) = query.verdict.as_deref().filter(|v| !v.is_empty()) {
+        // Matches `not_slop_percent` in `push_summary_columns` so the earned tag on each tile
+        // and the store filter never disagree.
+        let (negate, op, threshold) = match verdict {
+            "slap" => (false, ">=", SLAP_MIN_PERCENT),
+            "slop" => (false, "<", SLOP_BELOW_PERCENT),
+            "not_slop" => (true, "<", SLOP_BELOW_PERCENT),
+            "not_slap" => (true, ">=", SLAP_MIN_PERCENT),
+            _ => {
+                return Err(ApiError::invalid(
+                    "verdict",
+                    "use slap, slop, not_slop or not_slap",
+                ));
+            }
+        };
+        qb.push(if negate { " and not exists (" } else { " and exists (" })
+            .push("select 1 from votes v where v.app_id = a.id having count(*) >= ")
+            .push_bind(crate::votes::MIN_VOTES)
+            .push(
+                " and sum(v.weight) > 0 and round(100 * coalesce(sum(v.weight) filter (where v.vote = 1), 0) / sum(v.weight))::int4 ",
+            )
+            .push(op)
+            .push(" ")
+            .push_bind(threshold)
+            .push(")");
     }
     if let Some(list) = query.accessibility.as_deref().filter(|l| !l.is_empty()) {
         let wanted: Vec<String> = list.split(',').map(|f| f.trim().to_string()).collect();
@@ -2369,6 +2403,7 @@ async fn create_app(
     if let (Some(t), Some(key)) = (&req.repo_token, state.config.releases.repo_token_key) {
         crate::repo_tokens::store(&mut tx, &key, app_id, &repo_url, t, user.id).await?;
     }
+    crate::jams::auto_enter_running(&mut tx, app_id).await?;
     tx.commit().await?;
 
     let policy = ViewerPolicy::resolve(&state.db, &state.config, Some(&user), &headers).await?;

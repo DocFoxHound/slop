@@ -14,8 +14,9 @@ import { useLoad } from "../hooks";
 export function WhatGamesLearn({ title }: { title: string }) {
   return (
     <p className="small">
-      {title} gets your SLAPorSLOP name, your picture and an ID that only this game uses. Never your email, your account, your
-      friends, your country or what you've donated. Change your answer any time on your account page.
+      {title} gets your SLAPorSLOP name, your picture, an ID that only this game uses, and which of your SLAPorSLOP friends
+      also play this game (for Join game, invites, and recently played with). Never your email, your real account ID, friends
+      who don't play this game, your country, or what you've donated. Change your answer any time on your account page.
     </p>
   );
 }

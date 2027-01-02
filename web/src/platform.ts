@@ -306,7 +306,8 @@ export const desktop = {
   running: () => call<string[]>("running_apps"),
   install: (slug: string) => call<InstalledApp>("install_app", { slug }),
   uninstall: (slug: string, deleteSaves = false) => call<void>("uninstall_app", { slug, deleteSaves }),
-  launch: (slug: string, normalOnce = false) => call<Launched>("launch_app", { slug, normalOnce }),
+  launch: (slug: string, normalOnce = false, joinCode?: string) =>
+    call<Launched>("launch_app", { slug, normalOnce, joinCode: joinCode ?? null }),
   sandboxStatus: () => call<SandboxStatus>("sandbox_status"),
   /** One app's choice, or "run every app in sandbox mode" when `slug` is null. */
   setSandbox: (slug: string | null, on: boolean, blockNetwork = false) =>

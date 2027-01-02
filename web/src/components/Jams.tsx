@@ -231,7 +231,11 @@ export function useJamEntry(jam: string, onChanged: (page: JamPage) => void) {
     error,
     said,
     enter: (app: string, title: string) => run(() => api.jams.enter(jam, app), `${title} is entered.`),
-    leave: () => run(() => api.jams.leave(jam), "Taken out of the Build-Off. You can enter again until it ends."),
+    leave: (app?: string, title?: string) =>
+      run(
+        () => api.jams.leave(jam, app),
+        `${title ? `${title} was taken` : "Taken"} out of the Build-Off. You can enter again until it ends.`,
+      ),
   };
 }
 
@@ -274,32 +278,36 @@ function JamForApp({ jam: jamSlug, slug, title }: { jam: string; slug: string; t
   const [changed, setChanged] = useState<JamPage>();
   const entry = useJamEntry(jamSlug, setChanged);
   const jam = changed ?? loaded.data;
-  const entered = jam?.mine?.entry;
-  const isEntry = entered?.slug === slug;
+  const enteredList = jam?.mine?.entries ?? (jam?.mine?.entry ? [jam.mine.entry] : []);
+  const entered = enteredList.find((a) => a.slug === slug);
+  const isEntry = Boolean(entered);
   if (!jam?.mine || (!isEntry && !jam.mine.can_enter.some((a) => a.slug === slug))) return null;
   return (
     <section className="panel panel-pad" aria-labelledby={`jam-${jam.slug}`}>
       <h2 id={`jam-${jam.slug}`}>
         Build-Off: <Link to={`/jams/${jam.slug}`}>{jam.title}</Link>
       </h2>
-      {isEntry ? (
+      {isEntry && entered ? (
         <>
           <p>
-            <b>This app is your entry.</b>{" "}
+            <b>This app is entered in the Build-Off.</b>{" "}
             {entered.in_store
               ? "It's among the entries, ranked by its rating."
               : "It shows among the entries once it's in the store."}
             {!entered.in_store && jam.skip_wait && " Entries don't wait between new apps."}
           </p>
-          <p className="muted small">{jamWhen(jam)}.</p>
-          <button type="button" className="btn small" disabled={entry.busy} onClick={() => void entry.leave()}>
+          <p className="muted small">
+            {jamWhen(jam)}. Users may only win one prize across all of their applications.
+          </p>
+          <button type="button" className="btn small" disabled={entry.busy} onClick={() => void entry.leave(slug, title)}>
             {entry.busy ? "Taking it out…" : "Take it out of the Build-Off"}
           </button>
         </>
       ) : (
         <>
           <p>
-            The theme is <b>{jam.theme}</b>. {jamWhen(jam)}. One entry per maker.
+            The theme is <b>{jam.theme}</b>. {jamWhen(jam)}. Every application submitted during the Build-Off is entered
+            automatically; users may only win one prize across all of their applications.
             {jam.skip_wait && " Your entry can go in the store without the wait between new apps."}
           </p>
           <button type="button" className="btn small slime" disabled={entry.busy} onClick={() => void entry.enter(slug, title)}>

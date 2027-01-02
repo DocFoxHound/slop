@@ -17,7 +17,7 @@ import { Link } from "react-router";
 
 import type { GalleryItem, HotApp } from "../api";
 import { useMediaQuery } from "../hooks";
-import { Art, ReleaseDate, StageBadge } from "./ui";
+import { Art, ReleaseDate, StageBadge, VerdictRibbon } from "./ui";
 
 /** How long each slide shows while it moves by itself. */
 export const ROTATE_MS = 6000;
@@ -143,6 +143,7 @@ export function HotReel({ apps }: { apps: HotApp[] }) {
         <div className="featured-slide" role="group" aria-roledescription="slide" aria-label={`${at + 1} of ${count}: ${app.title}`}>
           <Link to={`/app/${app.slug}`} className="featured-art hot-art" tabIndex={-1} aria-hidden="true">
             <Art key={picture?.url} app={picture ? { ...app, thumbnail_url: picture.url } : app} withName={false} />
+            <VerdictRibbon percent={app.not_slop_percent} />
             {picture?.kind === "video" && <span className="hot-video">▶ Video</span>}
             {count > 1 && canMove && (
               <span

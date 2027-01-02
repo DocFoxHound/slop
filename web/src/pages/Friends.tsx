@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { api, ApiError, type FoundPerson, type Friends } from "../api";
+import { api, ApiError, type FoundPerson, type Friends, type JoinTarget } from "../api";
 import { Avatar } from "../components/Avatar";
 import { ProfileLink } from "../components/ProfileLink";
 import { ErrorState, Loading } from "../components/ui";
@@ -72,6 +72,10 @@ export function FriendsPage() {
       setError(err instanceof Error ? err.message : String(err));
     }
   };
+  const join = async (target: JoinTarget) => {
+    const status = await openJoinTarget(target, navigate);
+    if (status) setNote(status);
+  };
   const f = friends.data;
   return (
     <div className="page narrow">
@@ -110,7 +114,12 @@ export function FriendsPage() {
         </p>
         <ProfileLink id={me.id} label="Your profile link" />
       </div>
-      <FriendsList friends={f} run={run} onMessage={isDesktop ? (id) => void message(id) : undefined} />
+      <FriendsList
+        friends={f}
+        run={run}
+        onMessage={isDesktop ? (id) => void message(id) : undefined}
+        onJoin={(target) => void join(target)}
+      />
       <h2 className="section-title" id="settings">
         Who can message you
       </h2>
@@ -252,25 +261,77 @@ function FoundList({
 }
 
 /**
- * Requests, friends and sent requests. The Friends page shows everything; the Friends & Chat
- * panel (components/ChatDock.tsx) is compact: requests to answer and friends to message.
+ * Requests, game invites, friends (with Join game / Invite to game), recently played with, and
+ * sent requests. The Friends page shows everything; the Friends & Chat panel (components/ChatDock.tsx)
+ * is compact.
  */
 export function FriendsList({
   friends: f,
   run,
   compact = false,
   onMessage,
+  onJoin,
 }: {
   friends: Friends | undefined;
   run: (f: () => Promise<unknown>, done?: string) => void;
   compact?: boolean;
   /** Message a friend (the app only). */
   onMessage?: (id: string) => void;
+  /** Launch or navigate to a joined game session. */
+  onJoin?: (target: JoinTarget) => void;
 }) {
   if (!f) return <Loading />;
   const Heading = compact ? "h3" : "h2";
+  const invites = f.game_invites ?? [];
+  const recent = f.recent_players ?? [];
+  const canInvite = Boolean(f.my_playing?.can_join && f.my_playing.join_code);
   return (
     <>
+      {invites.length > 0 && (
+        <section id={compact ? undefined : "invites"} aria-label="Game invites">
+          <Heading className="section-title">Game invites ({invites.length})</Heading>
+          <ul className="panel report-list">
+            {invites.map((inv) => (
+              <li key={inv.id} className="game-invite-row">
+                <span className="found-person">
+                  <Avatar name={inv.from_name} url={inv.from_avatar_url} />
+                  <span>
+                    <Link to={`/u/${inv.from_id}`}>
+                      <b>{inv.from_name}</b>
+                    </Link>{" "}
+                    invited you to{" "}
+                    <Link to={`/app/${inv.app_slug}`}>
+                      <b>{inv.app_title}</b>
+                    </Link>
+                    {inv.message && <span className="muted small"> · “{inv.message}”</span>}
+                  </span>
+                </span>
+                <span className="row-actions">
+                  <button
+                    type="button"
+                    className="btn small slime"
+                    onClick={() =>
+                      run(async () => {
+                        const target = await api.friends.acceptGameInvite(inv.id);
+                        onJoin?.(target);
+                      })
+                    }
+                  >
+                    Join game
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small ghost"
+                    onClick={() => run(() => api.friends.declineGameInvite(inv.id), "Invite declined.")}
+                  >
+                    Decline
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {f.incoming.length > 0 && (
         <section id={compact ? undefined : "requests"}>
           <Heading className="section-title">Requests ({f.incoming.length})</Heading>
@@ -308,13 +369,50 @@ export function FriendsList({
         <ul className="panel report-list">
           {f.friends.map((p) => (
             <li key={p.id}>
-              <span>
+              <div>
                 <Link to={`/u/${p.id}`}>
                   <b>{p.name}</b>
                 </Link>{" "}
-                {!compact && <span className="muted small">since {formatDate(p.since)}</span>}
-              </span>
+                {!compact && !p.playing && <span className="muted small">since {formatDate(p.since)}</span>}
+                {p.playing && (
+                  <div className="friend-playing small">
+                    <span className="friend-presence-dot" aria-hidden="true" />
+                    Playing <Link to={`/app/${p.playing.slug}`}>{p.playing.title}</Link>
+                    {p.playing.status && <span className="muted"> · {p.playing.status}</span>}
+                  </div>
+                )}
+              </div>
               <span className="row-actions">
+                {p.playing?.can_join && (
+                  <button
+                    type="button"
+                    className="btn small slime"
+                    aria-label={`Join ${p.name}'s game`}
+                    onClick={() =>
+                      run(async () => {
+                        const target = await api.friends.joinFriend(p.id);
+                        onJoin?.(target);
+                      })
+                    }
+                  >
+                    Join game
+                  </button>
+                )}
+                {canInvite && (
+                  <button
+                    type="button"
+                    className="btn small"
+                    aria-label={`Invite ${p.name} to ${f.my_playing!.title}`}
+                    onClick={() =>
+                      run(
+                        () => api.friends.sendGameInvite({ to_user_id: p.id }),
+                        `Invited ${p.name} to ${f.my_playing!.title}.`,
+                      )
+                    }
+                  >
+                    Invite to game
+                  </button>
+                )}
                 {onMessage && (
                   <button className="btn small" onClick={() => onMessage(p.id)} aria-label={`Message ${p.name}`}>
                     <InlineIcon name="chat" /> Message
@@ -329,6 +427,68 @@ export function FriendsList({
             </li>
           ))}
         </ul>
+      )}
+      {recent.length > 0 && (
+        <section id={compact ? undefined : "recent-players"} aria-label="Recently played with">
+          <Heading className="section-title">Recently played with ({recent.length})</Heading>
+          <ul className="panel report-list recent-players">
+            {recent.map((rp) => (
+              <li key={rp.id}>
+                <span className="found-person">
+                  <Avatar name={rp.name} url={rp.avatar_url} />
+                  <span>
+                    <Link to={`/u/${rp.id}`}>
+                      <b>{rp.name}</b>
+                    </Link>{" "}
+                    <span className="muted small">
+                      in <Link to={`/app/${rp.app_slug}`}>{rp.app_title}</Link>
+                      {!compact && ` · ${formatDate(rp.last_played_at)}`}
+                    </span>
+                  </span>
+                </span>
+                <span className="row-actions">
+                  {rp.friend === "none" && (
+                    <button
+                      type="button"
+                      className="btn small slime"
+                      aria-label={`Add ${rp.name} as a friend`}
+                      onClick={() =>
+                        run(
+                          () => api.friends.request(rp.id),
+                          `Request sent to ${rp.name}. They'll see it in their notifications.`,
+                        )
+                      }
+                    >
+                      ＋ Add friend
+                    </button>
+                  )}
+                  {rp.friend === "requested" && <span className="muted small">Request sent</span>}
+                  {rp.friend === "incoming" && (
+                    <button
+                      type="button"
+                      className="btn small slime"
+                      aria-label={`Accept ${rp.name}'s friend request`}
+                      onClick={() => run(() => api.friends.accept(rp.id), `You and ${rp.name} are friends.`)}
+                    >
+                      Accept
+                    </button>
+                  )}
+                  {rp.friend === "friends" && <span className="muted small">✓ Friends</span>}
+                  {!compact && (
+                    <button
+                      type="button"
+                      className="btn small ghost"
+                      aria-label={`Remove ${rp.name} from recently played with`}
+                      onClick={() => run(() => api.friends.dismissRecentPlayer(rp.id))}
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {!compact && f.outgoing.length > 0 && (
         <>
@@ -347,6 +507,28 @@ export function FriendsList({
       )}
     </>
   );
+}
+
+/** Opens a browser game with `?slop_join=<code>` or launches an installed desktop game with `SLOP_JOIN_CODE`. */
+export async function openJoinTarget(target: JoinTarget, navigate: (to: string) => void): Promise<string | undefined> {
+  if (target.plays_in_browser && target.play_address) {
+    void api.launch(target.app_slug).catch(() => undefined);
+    const url = new URL(target.play_address);
+    url.searchParams.set("slop_join", target.join_code);
+    window.open(url.toString(), "_blank", "noopener,noreferrer");
+    return `Opening ${target.app_title} to join the game…`;
+  }
+  if (isDesktop) {
+    const installed = await desktop.installed().catch(() => []);
+    if (installed.some((a) => a.slug === target.app_slug)) {
+      await desktop.launch(target.app_slug, false, target.join_code);
+      return `Launching ${target.app_title} to join the game…`;
+    }
+    navigate(`/app/${encodeURIComponent(target.app_slug)}`);
+    return `Install ${target.app_title} to join (join code: ${target.join_code}).`;
+  }
+  navigate(`/app/${encodeURIComponent(target.app_slug)}`);
+  return `Open ${target.app_title} in the SLAPorSLOP desktop app to join (join code: ${target.join_code}).`;
 }
 
 /** Starts (or opens) a direct chat in the app, setting chat up first if needed; where to go. */

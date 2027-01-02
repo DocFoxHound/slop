@@ -192,6 +192,16 @@ function JamEditor({ jam, onChanged }: { jam: AdminJam; onChanged: (jams: AdminJ
                     busy={action.busy !== undefined}
                     onSave={(prize) => void action.run(e.slug, async () => onChanged(await api.admin.setJamPrize(jam.slug, e.slug, prize)))}
                   />
+                  {!e.prize &&
+                    (() => {
+                      const otherWin = jam.entries.find((o) => o.maker_id === e.maker_id && o.slug !== e.slug && Boolean(o.prize));
+                      return otherWin ? (
+                        <p className="muted small">
+                          {e.maker} already won a prize on <b>{otherWin.title}</b> ({otherWin.prize}): users may only win one
+                          prize across all of their applications.
+                        </p>
+                      ) : null;
+                    })()}
                   <ReasonButton
                     label={`Take ${e.title} out`}
                     placeholder="Why, for the maker"
@@ -328,7 +338,7 @@ function JamForm({
         <textarea rows={3} maxLength={6000} value={d.about} onChange={(e) => edit({ about: e.target.value })} />
       </label>
       <label>
-        Extra rules (one new app per maker is already there)
+        Extra rules (auto-entry and one prize per user are already there)
         <textarea rows={3} maxLength={6000} value={d.rules} onChange={(e) => edit({ rules: e.target.value })} />
       </label>
       <label className="check">

@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
-import { ACCESSIBILITY, api, ApiError, type AppQuery, type AppStage, type AppSummary, type Category } from "../api";
+import { ACCESSIBILITY, api, ApiError, type AppQuery, type AppStage, type AppSummary, type Category, type VerdictFilter } from "../api";
 import { CONTENT_LABEL } from "../format";
 import { detectOs, OS_LABEL } from "../platform";
 import { CategorySidebar, CategoryTree, StoreFrame } from "../components/StoreNav";
@@ -43,12 +43,17 @@ function AppGrid({ base, sorts = DEFAULT_SORTS }: { base: AppQuery; sorts?: Arra
     platformParam === "windows" || platformParam === "linux" || platformParam === "browser" ? platformParam : undefined;
   const minParam = Number(params.get("not_slop"));
   const min_not_slop = minParam > 0 && minParam <= 100 ? minParam : undefined;
+  const verdictParam = params.get("verdict");
+  const verdict: VerdictFilter | undefined =
+    verdictParam === "slap" || verdictParam === "slop" || verdictParam === "not_slop" || verdictParam === "not_slap"
+      ? verdictParam
+      : undefined;
   const accessibility = params.get("accessibility") ?? undefined;
   const mine = myPlatform();
   const [extra, setExtra] = useState<{ key: string; apps: AppSummary[]; next: number | null }>();
   const [moreError, setMoreError] = useState<{ key: string; message: string }>();
 
-  const filters: AppQuery = { ...base, stage: stage || base.stage, upcoming, platform, min_not_slop, accessibility, sort };
+  const filters: AppQuery = { ...base, stage: stage || base.stage, upcoming, platform, min_not_slop, verdict, accessibility, sort };
   const key = JSON.stringify(filters);
   const first = useLoad(() => api.apps({ ...filters, limit: PAGE }), [key]);
   const pages = extra?.key === key ? extra : undefined;
@@ -133,6 +138,16 @@ function AppGrid({ base, sorts = DEFAULT_SORTS }: { base: AppQuery; sorts?: Arra
             <option value="70">70% or more</option>
             <option value="80">80% or more</option>
             <option value="95">95% or more</option>
+          </select>
+        </label>
+        <label>
+          Verdict{" "}
+          <select value={verdict ?? ""} onChange={(e) => set("verdict", e.target.value)}>
+            <option value="">All labels</option>
+            <option value="slap">Only SLAP (80%+)</option>
+            <option value="slop">Only SLOP (&lt;20%)</option>
+            <option value="not_slop">Hide SLOP</option>
+            <option value="not_slap">Hide SLAP</option>
           </select>
         </label>
         <label>

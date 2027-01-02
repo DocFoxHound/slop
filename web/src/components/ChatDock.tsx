@@ -6,12 +6,12 @@
 // On phone-sized screens the bar is hidden and Chat is in the bottom tabs (Layout.tsx).
 
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 
 import { api, ApiError } from "../api";
 import { useLoad } from "../hooks";
 import { ChatInAppNote, ChatView, ensureChat } from "../pages/Chat";
-import { FriendsList } from "../pages/Friends";
+import { FriendsList, openJoinTarget } from "../pages/Friends";
 import { desktop, isDesktop } from "../platform";
 import { useSession } from "../session";
 import { StoreIcon } from "./StoreIcons";
@@ -140,8 +140,9 @@ export function ChatDock({ unread }: { unread: number }) {
   );
 }
 
-/** Friends in the panel: requests to answer and friends to message (the app) or see. */
+/** Friends in the panel: requests to answer, game invites, join/invite, and recently played with. */
 function DockFriends({ onMessage }: { onMessage?: (conversation: string | undefined) => void }) {
+  const navigate = useNavigate();
   const friends = useLoad(() => api.friends.list(), []);
   const [note, setNote] = useState<string>();
   const [error, setError] = useState<string>();
@@ -182,7 +183,17 @@ function DockFriends({ onMessage }: { onMessage?: (conversation: string | undefi
           {friends.error.message}
         </p>
       ) : (
-        <FriendsList compact friends={friends.data} run={(f, done) => void run(f, done)} onMessage={message} />
+        <FriendsList
+          compact
+          friends={friends.data}
+          run={(f, done) => void run(f, done)}
+          onMessage={message}
+          onJoin={(target) => {
+            void openJoinTarget(target, navigate).then((msg) => {
+              if (msg) setNote(msg);
+            });
+          }}
+        />
       )}
       <p className="small dock-foot">
         <Link to="/friends">Add or manage friends</Link>

@@ -14,7 +14,7 @@ import { BugReports } from "../components/BugReports";
 import { usePlayStopped } from "../components/AppUpdates";
 import { Reviews } from "../components/Reviews";
 import { AppIcon, appIconProps } from "../components/AppIcon";
-import { Art, ErrorState, ExternalLink, Loading, ReleaseDate, SectionHeader, Shelf, StageBadge, StatusBadge } from "../components/ui";
+import { Art, ErrorState, ExternalLink, Loading, ReleaseDate, SectionHeader, Shelf, StageBadge, StatusBadge, VerdictRibbon } from "../components/ui";
 import { ageLabel, CONTENT_LABEL, daysSince, deadlineText, formatDate, ONLINE_LABEL, playsInBrowser, STAGE_LABEL } from "../format";
 import { useDocumentTitle, useLoad, useMediaQuery } from "../hooks";
 import { renderMarkdown } from "../markdown";
@@ -269,11 +269,23 @@ function AppView({ app }: { app: AppDetail }) {
           is one column in this order. */}
       <div className="app-head">
         <div className="app-media">
-          {hasGallery ? <Gallery items={app.gallery} title={app.title} /> : <Art app={app} withName={false} className="hero-art" />}
+          {hasGallery ? (
+            <Gallery items={app.gallery} title={app.title} />
+          ) : (
+            <div className="art-frame">
+              <Art app={app} withName={false} className="hero-art" />
+              <VerdictRibbon percent={app.not_slop_percent} />
+            </div>
+          )}
         </div>
         <div className="app-rail">
           <div className="app-side">
-            {hasGallery && app.thumbnail_url && <Art app={app} withName={false} className="capsule" />}
+            {hasGallery && app.thumbnail_url && (
+              <div className="art-frame">
+                <Art app={app} withName={false} className="capsule" />
+                <VerdictRibbon percent={app.not_slop_percent} />
+              </div>
+            )}
             <div>
               <div className="title-row">
                 <AppIcon {...appIconProps(app)} size={48} className="app-head-icon" />

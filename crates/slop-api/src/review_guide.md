@@ -347,7 +347,15 @@ be appealed. Write the facts so a stranger would understand them, without guessi
 
 **MCP:** the same API is at `POST /v1/admin/mcp` as Model Context Protocol tools (JSON-RPC over
 HTTP, with the same `Authorization` header). The admin keeps the token in an environment variable,
-`SLOP_ADMIN_TOKEN`, saved in their own terminal, and connects with a reference to it, e.g. for
-Claude Code: `claude mcp add --transport http --scope user slop-admin {origin}/v1/admin/mcp --header 'Authorization: Bearer ${SLOP_ADMIN_TOKEN}'`.
+`SLOP_ADMIN_TOKEN`, saved in their own terminal, and connects their AI tool using that variable:
+
+- **Claude Code:** `claude mcp add --transport http --scope user slop-admin {origin}/v1/admin/mcp --header 'Authorization: Bearer ${SLOP_ADMIN_TOKEN}'`
+- **Antigravity (`agy`):** `agy mcp add --type http -H "Authorization: Bearer $SLOP_ADMIN_TOKEN" slop-admin {origin}/v1/admin/mcp` (PowerShell: `$env:SLOP_ADMIN_TOKEN`; flags before `slop-admin`)
+- **Gemini CLI:** `gemini mcp add --scope user --transport http slop-admin {origin}/v1/admin/mcp --header 'Authorization: Bearer ${SLOP_ADMIN_TOKEN}'`
+- **Codex:** `codex mcp add slop-admin --url {origin}/v1/admin/mcp --bearer-token-env-var SLOP_ADMIN_TOKEN`
+- **OpenCode:** `opencode mcp add slop-admin --url {origin}/v1/admin/mcp --global --header 'Authorization=Bearer {env:SLOP_ADMIN_TOKEN}'`
+- **Grok Build:** `grok mcp add --transport http slop-admin {origin}/v1/admin/mcp --header 'Authorization: Bearer ${SLOP_ADMIN_TOKEN}'`
+- **Cursor / VS Code / Windsurf:** add `{origin}/v1/admin/mcp` in MCP settings with header `Authorization: Bearer ${env:SLOP_ADMIN_TOKEN}` (Windsurf uses `serverUrl`).
+
 Never print the token, never ask for it in the chat, and if you see it in a conversation, tell the
 admin to revoke it and make a new one.

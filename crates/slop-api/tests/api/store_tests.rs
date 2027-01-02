@@ -3984,6 +3984,51 @@ async fn tile_ratings_need_the_minimum_number_of_votes(db: PgPool) {
     );
 }
 
+/// The earned SLAP (80%+) and SLOP (<20%) label filters include or exclude apps consistently with
+/// `not_slop_percent`, and apps below `votes::MIN_VOTES` earn neither label.
+#[sqlx::test(migrator = "slop_api::MIGRATOR")]
+async fn verdict_filter_includes_and_excludes_slap_and_slop_apps(db: PgPool) {
+    let app = test_app(db).await;
+    let (maker_id, _) = app.user("Maker", "US").await;
+    let min = slop_api::votes::MIN_VOTES as usize;
+    listed_with(&app, maker_id, "slap-hit", "released", "").await;
+    listed_with(&app, maker_id, "slop-pile", "released", "").await;
+    listed_with(&app, maker_id, "mixed-bag", "released", "").await;
+    listed_with(&app, maker_id, "unrated", "released", "").await;
+    // 4/5 = 80% -> SLAP; 0/5 = 0% -> SLOP; 3/5 = 60% -> neither; 4/4 (below MIN_VOTES) -> unrated.
+    votes_for(&app, "slap-hit", min - 1, 1).await;
+    votes_for(&app, "slop-pile", 0, min).await;
+    votes_for(&app, "mixed-bag", 3, min.saturating_sub(3)).await;
+    votes_for(&app, "unrated", min - 1, 0).await;
+
+    assert_eq!(
+        list_slugs(&app, req(Method::GET, "/v1/apps?verdict=slap&sort=title")).await,
+        ["slap-hit"]
+    );
+    assert_eq!(
+        list_slugs(&app, req(Method::GET, "/v1/apps?verdict=slop&sort=title")).await,
+        ["slop-pile"]
+    );
+    assert_eq!(
+        list_slugs(
+            &app,
+            req(Method::GET, "/v1/apps?verdict=not_slop&sort=title")
+        )
+        .await,
+        ["mixed-bag", "slap-hit", "unrated"]
+    );
+    assert_eq!(
+        list_slugs(
+            &app,
+            req(Method::GET, "/v1/apps?verdict=not_slap&sort=title")
+        )
+        .await,
+        ["mixed-bag", "slop-pile", "unrated"]
+    );
+    let bad = app.send(req(Method::GET, "/v1/apps?verdict=mid")).await;
+    assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}
+
 /// A maker's own apps: theirs only (drafts, delisted and private too), most recently changed
 /// first; signed out, 401.
 #[sqlx::test(migrator = "slop_api::MIGRATOR")]

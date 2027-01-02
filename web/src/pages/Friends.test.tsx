@@ -96,4 +96,106 @@ describe("the Friends page", () => {
     await screen.findByRole("button", { name: "Copied" });
     expect(write).toHaveBeenCalledWith(`${window.location.origin}/u/01a1f6ac-11dc-77c1-8e41-c615060db719`);
   });
+
+  it("shows live presence with Join game, Invite to game, Game invites, and Recently played with", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    vi.spyOn(api, "launch").mockResolvedValue({
+      token: null,
+      pulse_url: "",
+      heartbeat_seconds: 60,
+      play_address: "https://play.example/quest/",
+      signin_code: null,
+    });
+    vi.spyOn(api.friends, "list").mockResolvedValue({
+      friends: [
+        {
+          id: "u-sam",
+          name: "Sam",
+          since: "2026-11-01T00:00:00Z",
+          avatar_url: null,
+          playing: {
+            slug: "quest",
+            title: "Quest",
+            plays_in_browser: true,
+            status: "In lobby (2/4)",
+            can_join: true,
+            join_code: "ROOM-7492",
+          },
+        },
+      ],
+      incoming: [],
+      outgoing: [],
+      my_playing: {
+        slug: "quest",
+        title: "Quest",
+        plays_in_browser: true,
+        status: "Squad ready",
+        can_join: true,
+        join_code: "MY-LOBBY",
+      },
+      game_invites: [
+        {
+          id: "inv-1",
+          app_slug: "quest",
+          app_title: "Quest",
+          plays_in_browser: true,
+          from_id: "u-sam",
+          from_name: "Sam",
+          from_avatar_url: null,
+          join_code: "ROOM-7492",
+          message: "Hop in!",
+          created_at: "2027-01-02T05:00:00Z",
+          expires_at: "2027-01-02T05:15:00Z",
+        },
+      ],
+      recent_players: [
+        {
+          id: "u-lee",
+          name: "Lee",
+          avatar_url: null,
+          app_slug: "quest",
+          app_title: "Quest",
+          last_played_at: "2027-01-02T04:30:00Z",
+          friend: "none",
+        },
+      ],
+    });
+    const joinFriend = vi.spyOn(api.friends, "joinFriend").mockResolvedValue({
+      app_slug: "quest",
+      app_title: "Quest",
+      plays_in_browser: true,
+      play_address: "https://play.example/quest/",
+      join_code: "ROOM-7492",
+    });
+    const sendInvite = vi.spyOn(api.friends, "sendGameInvite").mockResolvedValue({
+      id: "inv-2",
+      expires_at: "2027-01-02T05:30:00Z",
+    });
+    const requestFriend = vi.spyOn(api.friends, "request").mockResolvedValue({ status: "requested" });
+
+    render(<FriendsPage />, { wrapper: MemoryRouter });
+
+    // Game invites section
+    const invitesRegion = await screen.findByRole("region", { name: "Game invites" });
+    expect(invitesRegion.textContent).toContain("Sam invited you to Quest");
+    expect(invitesRegion.textContent).toContain("Hop in!");
+
+    // Join game on Sam's friend row opens the browser game with ?slop_join=ROOM-7492
+    fireEvent.click(screen.getByRole("button", { name: "Join Sam's game" }));
+    await waitFor(() => expect(joinFriend).toHaveBeenCalledWith("u-sam"));
+    await waitFor(() =>
+      expect(open).toHaveBeenCalledWith("https://play.example/quest/?slop_join=ROOM-7492", "_blank", "noopener,noreferrer"),
+    );
+
+    // Invite to game sends an invite to Sam
+    fireEvent.click(screen.getByRole("button", { name: "Invite Sam to Quest" }));
+    await waitFor(() => expect(sendInvite).toHaveBeenCalledWith({ to_user_id: "u-sam" }));
+    await screen.findByText("Invited Sam to Quest.");
+
+    // Recently played with shows Lee with one-click Add friend
+    const recentRegion = screen.getByRole("region", { name: "Recently played with" });
+    expect(recentRegion.textContent).toContain("Lee in Quest");
+    fireEvent.click(within(recentRegion).getByRole("button", { name: "Add Lee as a friend" }));
+    await waitFor(() => expect(requestFriend).toHaveBeenCalledWith("u-lee"));
+  });
 });

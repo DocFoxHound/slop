@@ -520,6 +520,51 @@ export interface RepoOwnership {
   code: string | null;
 }
 
+/** Live game presence shown on a friend (or the signed-in user) when playing a joinable game. */
+export interface PlayingNow {
+  slug: string;
+  title: string;
+  plays_in_browser: boolean;
+  status: string;
+  can_join: boolean;
+  join_code?: string;
+}
+
+/** A pending friend-to-friend game invite ("Invite to game"). */
+export interface IncomingGameInvite {
+  id: string;
+  app_slug: string;
+  app_title: string;
+  plays_in_browser: boolean;
+  from_id: string;
+  from_name: string;
+  from_avatar_url: string | null;
+  join_code: string;
+  message: string;
+  created_at: string;
+  expires_at: string;
+}
+
+/** Someone the player recently played a game with. */
+export interface RecentPlayer {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+  app_slug: string;
+  app_title: string;
+  last_played_at: string;
+  friend: Connection["friend"];
+}
+
+/** Where joining a friend's game or accepting an invite sends the player. */
+export interface JoinTarget {
+  app_slug: string;
+  app_title: string;
+  plays_in_browser: boolean;
+  play_address: string | null;
+  join_code: string;
+}
+
 /** Someone in a friends list, request list or block list (crates/slop-api/src/friends.rs). */
 export interface FriendPerson {
   id: string;
@@ -527,12 +572,20 @@ export interface FriendPerson {
   since: string;
   /** Their profile picture; null: the letter. */
   avatar_url: string | null;
+  /** Live game session this friend is currently playing, if any. */
+  playing?: PlayingNow;
 }
 
 export interface Friends {
   friends: FriendPerson[];
   incoming: FriendPerson[];
   outgoing: FriendPerson[];
+  /** The signed-in user's own active joinable session (shows "Invite to game" on friends). */
+  my_playing?: PlayingNow;
+  /** Pending incoming game invites from friends. */
+  game_invites?: IncomingGameInvite[];
+  /** People recently played with in the last 30 days. */
+  recent_players?: RecentPlayer[];
 }
 
 /** Someone found by name to add as a friend (crates/slop-api/src/friends.rs `search`). */
@@ -2593,8 +2646,8 @@ export interface JamPage extends JamSummary {
   skip_wait: boolean;
   /** Winners first, then by rating. */
   apps: Array<AppSummary & { prize: string | null }>;
-  /** Null when signed out. `can_enter` is empty once they've entered, and outside the jam's dates. */
-  mine: { entry: JamOwnApp | null; can_enter: JamOwnApp[] } | null;
+  /** Null when signed out. */
+  mine: { entries?: JamOwnApp[]; entry: JamOwnApp | null; can_enter: JamOwnApp[] } | null;
 }
 
 /** What staff write about a jam. */
@@ -3439,6 +3492,9 @@ export type AppChanges = Partial<
   Omit<NewApp, "slug" | "kind" | "stage" | "visibility" | "repo_token">
 >;
 
+/** Filter by earned store verdict tag (`SLAP` >= 80%, `SLOP` < 20%, from 5 votes). */
+export type VerdictFilter = "slap" | "slop" | "not_slop" | "not_slap";
+
 export interface AppQuery {
   q?: string;
   tag?: string;
@@ -3468,6 +3524,8 @@ export interface AppQuery {
   upcoming?: boolean;
   /** At least this weighted % Slaps. */
   min_not_slop?: number;
+  /** Include or exclude apps with an earned SLAP or SLOP label. */
+  verdict?: VerdictFilter;
   /** Community branches instead of apps. */
   community?: boolean;
   limit?: number;
@@ -3807,7 +3865,11 @@ export const api = {
     one: (slug: string) => request<JamPage>("GET", `/v1/jams/${encodeURIComponent(slug)}`),
     /** 422 on `app` when it can't enter; 409 when the jam isn't running or another app is in. */
     enter: (slug: string, app: string) => request<JamPage>("POST", `/v1/jams/${encodeURIComponent(slug)}/entry`, { app }),
-    leave: (slug: string) => request<JamPage>("DELETE", `/v1/jams/${encodeURIComponent(slug)}/entry`),
+    leave: (slug: string, app?: string) =>
+      request<JamPage>(
+        "DELETE",
+        `/v1/jams/${encodeURIComponent(slug)}/entry${app ? `?app=${encodeURIComponent(app)}` : ""}`,
+      ),
   },
   /** Counts one opening of a link we handed out. */
   campaignVisit: (tag: string) => request<void>("POST", `/v1/campaigns/${encodeURIComponent(tag)}/visit`),
@@ -4799,6 +4861,18 @@ export const api = {
     /** Removes a friend, declines their request or cancels yours. */
     remove: (id: string) =>
       request<void>("DELETE", `/v1/me/friends/${encodeURIComponent(id)}`),
+    /** Joins a friend's live joinable game session. */
+    joinFriend: (id: string) =>
+      request<JoinTarget>("POST", `/v1/me/friends/${encodeURIComponent(id)}/join`),
+    /** Sends an Invite to game to a friend (defaults to the caller's active game presence). */
+    sendGameInvite: (b: { to_user_id: string; app_slug?: string; join_code?: string; message?: string }) =>
+      request<{ id: string; expires_at: string }>("POST", "/v1/me/game-invites", b),
+    acceptGameInvite: (id: string) =>
+      request<JoinTarget>("POST", `/v1/me/game-invites/${encodeURIComponent(id)}/accept`),
+    declineGameInvite: (id: string) =>
+      request<void>("POST", `/v1/me/game-invites/${encodeURIComponent(id)}/decline`),
+    dismissRecentPlayer: (id: string) =>
+      request<void>("DELETE", `/v1/me/recent-players/${encodeURIComponent(id)}`),
     blocks: () => request<FriendPerson[]>("GET", "/v1/me/blocks"),
     block: (id: string) =>
       request<void>("PUT", `/v1/me/blocks/${encodeURIComponent(id)}`),

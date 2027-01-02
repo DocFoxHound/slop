@@ -205,8 +205,16 @@ test.describe("approving an AI tool in the browser", () => {
       `claude mcp add --transport http --scope user slaporslop ${server.url}/mcp`,
     );
     const tools = easy.getByRole("tablist", { name: "Your AI tool" });
+    await tools.getByRole("tab", { name: "Antigravity (agy)" }).click();
+    await expect(easy.getByText(`agy mcp add slaporslop ${server.url}/mcp`)).toBeVisible();
     await tools.getByRole("tab", { name: "Codex" }).click();
     await expect(easy.getByText("codex mcp login slaporslop")).toBeVisible();
+    await tools.getByRole("tab", { name: "VS Code / Copilot" }).click();
+    await expect(easy.getByText("MCP: Add Server")).toBeVisible();
+    await tools.getByRole("tab", { name: "Windsurf" }).click();
+    await expect(easy.getByText("serverUrl")).toBeVisible();
+    await tools.getByRole("tab", { name: "OpenCode" }).click();
+    await expect(easy.getByText("opencode mcp auth slaporslop")).toBeVisible();
     await tools.getByRole("tab", { name: "Claude app" }).click();
     await expect(easy.getByText("Add custom connector")).toBeVisible();
     await tools.getByRole("tab", { name: "ChatGPT" }).click();

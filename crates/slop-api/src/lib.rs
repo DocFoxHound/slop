@@ -349,7 +349,7 @@ pub fn router(state: AppState) -> anyhow::Result<Router> {
         .merge(frozen::routes())
         .merge(friends::routes())
         .merge(game_signin::routes())
-        .merge(game_signin::client_routes().layer(agent_oauth::cors()))
+        .merge(game_signin::client_routes().layer(game_signin::cors()))
         .merge(push::routes())
         .merge(repo_owner::routes())
         .merge(repo_tokens::routes())

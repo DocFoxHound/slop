@@ -135,7 +135,7 @@ export function AiAgents({ notices, tokens }: { notices: Loaded<LegalNotice[]>; 
         AI agents
       </h3>
       <p className="muted small">
-        Let your own AI agent (such as Claude Code, Claude or ChatGPT) publish and fix your apps: create store pages,
+        Let your own AI agent (such as Claude Code, Antigravity, Gemini CLI, Codex, Cursor, Claude or ChatGPT) publish and fix your apps: create store pages,
         submit releases with notes, read SLAPorSLOP's checks and get exact fixes, register community builds and mods, and
         offer fixes to other apps. With <b>People</b> access it can also watch your jobs, send quotes, talk in job
         conversations, have your portfolio checked and sent for review, and read your open requests and who put their name

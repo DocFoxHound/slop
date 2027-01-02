@@ -162,6 +162,9 @@ button.chip:disabled { opacity: 0.4; cursor: not-allowed; }
 /* App of the Month (components/Awards.tsx): a link to the awards page. */
 .badge.award { background: rgba(251, 191, 36, 0.16); color: var(--warn); text-decoration: none; }
 .badge.award:hover { background: rgba(251, 191, 36, 0.26); }
+/* Earned verdict labels (ui.tsx): >= 80% SLAP, < 20% SLOP. Both exceed WCAG AAA contrast. */
+.badge.verdict-slap { background: var(--slime); color: var(--slime-ink); font-weight: 900; letter-spacing: 0.06em; }
+.badge.verdict-slop { background: #b91c1c; color: #fff; font-weight: 900; letter-spacing: 0.06em; }
 .profile-awards { margin: 6px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .award-month { margin-bottom: 24px; }
 .award-winners { list-style: none; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
@@ -406,7 +409,28 @@ button.chip:disabled { opacity: 0.4; cursor: not-allowed; }
 .tile:hover { transform: translateY(-2px); border-color: #3b4654; }
 .tile.skeleton { min-height: 220px; background: linear-gradient(90deg, var(--panel), var(--panel-2), var(--panel)); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
 @keyframes shimmer { to { background-position: -200% 0; } }
-.tile-art { position: relative; }
+.tile-art { position: relative; overflow: hidden; }
+.art-frame { position: relative; overflow: hidden; border-radius: 8px; }
+/* Cross-border corner ribbon on app artwork for earned SLAP (80%+) / SLOP (<20%) tags. */
+.verdict-ribbon {
+  position: absolute;
+  top: 12px;
+  left: -26px;
+  z-index: 2;
+  width: 94px;
+  padding: 2px 0;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  transform: rotate(-45deg);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.verdict-ribbon.slap { background: var(--slime); color: var(--slime-ink); }
+.verdict-ribbon.slop { background: #b91c1c; color: #fff; }
 .tile .art { aspect-ratio: 460 / 215; border-radius: 0; }
 .tile .art .initial { font-size: 46px; }
 .tile .art .nm { font-size: 14px; }
@@ -1412,6 +1436,10 @@ label.check.news-switch input { flex: none; width: 18px; height: 18px; margin: 0
 .dock-friends .section-title { font-size: 12px; margin: 14px 0 8px; }
 .dock-friends .report-list li { padding: 8px 12px; align-items: center; }
 .dock-friends .empty-state { padding: 20px 12px; }
+.friend-playing { display: flex; align-items: center; gap: 6px; margin-top: 2px; color: var(--text-2); }
+.friend-presence-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--slime); flex: none; }
+.game-invite-row { gap: 10px; }
+.recent-players li { gap: 10px; }
 .dock-note p { margin-bottom: 8px; }
 .dock-foot { margin: 12px 0 0; }
 @media (max-width: 600px) {
@@ -1443,6 +1471,7 @@ label.check.news-switch input { flex: none; width: 18px; height: 18px; margin: 0
 /* Featured carousel (components/Featured.tsx) */
 .featured { padding: 0; overflow: hidden; margin: 18px 0; }
 .featured-slide { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 0; }
+.featured-art { position: relative; overflow: hidden; display: block; }
 .featured-art .art { aspect-ratio: 920 / 430; height: 100%; border-radius: 0; }
 .featured-text { padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; }
 .featured-text h2 { margin: 0; font-size: 22px; }

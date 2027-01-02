@@ -62,7 +62,7 @@ export function TokensTab() {
         <code>/v1/admin/status</code> (alerts, queues, backups) and, at your request, act on reports and accounts. A{" "}
         <b>read</b> token can only look and leave notes; a <b>review</b> token can also approve and reject; a{" "}
         <b>moderate</b> token can also suspend and reinstate accounts, withdraw releases and take apps out of the store.
-        Everything it does is in the audit log under the token's name. Agents that speak MCP (such as Claude Code) connect
+        Everything it does is in the audit log under the token's name. Agents that speak MCP (such as Claude Code, Antigravity, Gemini CLI, or Codex) connect
         to <code>/v1/admin/mcp</code> and get all of this as tools. A token lasts up to 12 months (a moderate one up to 3
         months), and you can revoke it any time.
       </p>

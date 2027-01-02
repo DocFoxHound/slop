@@ -17,7 +17,9 @@ import {
   TOOLS,
   checkCommand,
   cursorConfig,
+  cursorTokenConfig,
   easyCommand,
+  opencodeTokenConfig,
   signInCommand,
   codexConfig,
   connectCommand,
@@ -25,6 +27,9 @@ import {
   openTerminal,
   profileFile,
   saveCommand,
+  vscodeTokenConfig,
+  windsurfConfig,
+  windsurfTokenConfig,
   type EasyTool,
   type SetupKind,
   type SetupOs,
@@ -123,6 +128,22 @@ function EasySteps({ tool, mcpUrl, manageHref }: { tool: EasyTool; mcpUrl: strin
           <p className="small muted">On a Team or Enterprise plan, an owner of your organization adds custom connectors.</p>
         </>
       );
+    case "antigravity":
+      return (
+        <>
+          <p className="small">In a terminal, run:</p>
+          <CopyRow text={command!} what="the command that adds SLAPorSLOP to Antigravity" />
+          <p className="small">
+            Then start Antigravity CLI (type <code>agy</code>), type <code>{signIn}</code>, select <b>{EASY_SERVER}</b>, press
+            Enter and choose <b>Authenticate</b>.
+          </p>
+          {approve}
+          <p className="small muted">
+            Using the Antigravity App instead? Open <b>Plugins</b> → <b>Installed</b> → <b>MCP Servers</b> → <b>+</b> →{" "}
+            <b>+ Custom</b>, paste the address above, click <b>Add</b>, then <b>Authenticate</b>.
+          </p>
+        </>
+      );
     case "chatgpt":
       return (
         <>
@@ -172,6 +193,49 @@ function EasySteps({ tool, mcpUrl, manageHref }: { tool: EasyTool; mcpUrl: strin
           </p>
           <CopyRow text={signIn!} what="the Gemini CLI sign-in command" />
           {approve}
+        </>
+      );
+    case "vscode":
+      return (
+        <>
+          <ol className="small">
+            <li>
+              In VS Code, open the Command Palette (<code>Ctrl+Shift+P</code> or <code>⌘⇧P</code>) and run{" "}
+              <b>MCP: Add Server</b>.
+            </li>
+            <li>
+              Choose <b>HTTP</b>, paste the address above, name it <code>{EASY_SERVER}</code>, and save it to <b>Global</b>.
+            </li>
+          </ol>
+          {approve}
+        </>
+      );
+    case "windsurf":
+      return (
+        <>
+          <p className="small">
+            Add this to Windsurf's MCP config, <code>~/.codeium/windsurf/mcp_config.json</code> (on Windows{" "}
+            <code>%USERPROFILE%\.codeium\windsurf\mcp_config.json</code>), or open Cascade → MCP icon → <b>Configure</b> →{" "}
+            <b>View raw config</b>:
+          </p>
+          <CopyRow text={windsurfConfig(mcpUrl)} what="the Windsurf settings" />
+          <p className="small">
+            Save the file and click <b>Refresh</b> in Cascade's MCP panel to sign in to {EASY_SERVER}.
+          </p>
+          {approve}
+        </>
+      );
+    case "opencode":
+      return (
+        <>
+          <p className="small">In a terminal, run:</p>
+          <CopyRow text={command!} what="the command that adds SLAPorSLOP to OpenCode" />
+          <p className="small">Then sign in:</p>
+          <CopyRow text={signIn!} what="the OpenCode sign-in command" />
+          {approve}
+          <p className="small muted">
+            Works with any model configured in OpenCode (Claude, GPT, Gemini, DeepSeek, Kimi, Qwen, or local models).
+          </p>
         </>
       );
     case "grok":
@@ -320,7 +384,7 @@ export function AgentSetup({
 function ConnectSteps({ tool, os, mcpUrl, kind }: { tool: SetupTool; os: SetupOs; mcpUrl: string; kind: SetupKind }) {
   const VARIABLE = kind.variable;
   const server = kind.server;
-  const command = connectCommand(tool, mcpUrl, kind);
+  const command = connectCommand(tool, mcpUrl, kind, os);
   const shell = os === "windows" ? "In PowerShell (not the old Command Prompt), run" : "In the new terminal, run";
   switch (tool) {
     case "claude":
@@ -335,6 +399,40 @@ function ConnectSteps({ tool, os, mcpUrl, kind }: { tool: SetupTool; os: SetupOs
           <p className="small">
             Then start Claude Code from a new terminal (type <code>claude</code>) and type <code>/mcp</code>: <b>{server}</b>{" "}
             should say connected. If Claude Code was already open, quit it and start it again.
+          </p>
+          <NotConnecting os={os} kind={kind} />
+        </>
+      );
+    case "antigravity":
+      return (
+        <>
+          <p className="small">{shell}:</p>
+          <CopyRow text={command!} what="the Antigravity CLI command" />
+          <p className="small muted">
+            Keep the flags before <code>{server}</code> and keep the double quotes: your terminal fills in {VARIABLE} when
+            writing <code>{os === "windows" ? "%USERPROFILE%\\.gemini\\config\\mcp_config.json" : "~/.gemini/config/mcp_config.json"}</code>,
+            so the token never enters an AI chat. If you replace the token later, run this command again.
+          </p>
+          <p className="small">
+            Then start Antigravity CLI (type <code>agy</code>) and type <code>/mcp</code> (or run <code>agy mcp list</code>):{" "}
+            <b>{server}</b> should show as connected (<code>✓</code>). This config is shared with the Antigravity App and IDE.
+          </p>
+          <NotConnecting os={os} kind={kind} />
+        </>
+      );
+    case "gemini":
+      return (
+        <>
+          <p className="small">{shell}:</p>
+          <CopyRow text={command!} what="the Gemini CLI command" />
+          <p className="small muted">
+            Keep the single quotes: Gemini CLI stores a reference to {VARIABLE} in{" "}
+            <code>{os === "windows" ? "%USERPROFILE%\\.gemini\\settings.json" : "~/.gemini/settings.json"}</code> and reads it
+            when it starts.
+          </p>
+          <p className="small">
+            Then start Gemini CLI from a new terminal (type <code>gemini</code>) and type <code>/mcp</code>: <b>{server}</b>{" "}
+            should say connected.
           </p>
           <NotConnecting os={os} kind={kind} />
         </>
@@ -358,6 +456,73 @@ function ConnectSteps({ tool, os, mcpUrl, kind }: { tool: SetupTool; os: SetupOs
           <NotConnecting os={os} kind={kind} />
         </>
       );
+    case "cursor":
+      return (
+        <>
+          <p className="small">
+            Add this to <code>{os === "windows" ? "%USERPROFILE%\\.cursor\\mcp.json" : "~/.cursor/mcp.json"}</code> (or open{" "}
+            <b>Cursor Settings</b> → <b>MCP</b>):
+          </p>
+          <CopyRow text={cursorTokenConfig(mcpUrl, kind)} what="the Cursor settings" />
+          <p className="small muted">
+            Cursor reads the token from <code>{VARIABLE}</code> when it starts. Quit and reopen Cursor from a new terminal so it
+            sees the saved variable.
+          </p>
+          <NotConnecting os={os} kind={kind} />
+        </>
+      );
+    case "vscode":
+      return (
+        <>
+          <p className="small">
+            In VS Code, open the Command Palette (<code>Ctrl+Shift+P</code> or <code>⌘⇧P</code>), run{" "}
+            <b>MCP: Open User Configuration</b>, and add:
+          </p>
+          <CopyRow text={vscodeTokenConfig(mcpUrl, kind)} what="the VS Code settings" />
+          <p className="small muted">
+            VS Code reads the token from <code>{VARIABLE}</code> when it starts. Quit and reopen VS Code after saving the
+            variable.
+          </p>
+          <NotConnecting os={os} kind={kind} />
+        </>
+      );
+    case "windsurf":
+      return (
+        <>
+          <p className="small">
+            Add this to{" "}
+            <code>{os === "windows" ? "%USERPROFILE%\\.codeium\\windsurf\\mcp_config.json" : "~/.codeium/windsurf/mcp_config.json"}</code>{" "}
+            (or open Cascade → MCP icon → <b>Configure</b> → <b>View raw config</b>):
+          </p>
+          <CopyRow text={windsurfTokenConfig(mcpUrl, kind)} what="the Windsurf settings" />
+          <p className="small muted">
+            Windsurf reads the token from <code>{VARIABLE}</code> when it starts. Save the file, reopen Windsurf if needed,
+            and click <b>Refresh</b> in Cascade's MCP panel.
+          </p>
+          <NotConnecting os={os} kind={kind} />
+        </>
+      );
+    case "opencode":
+      return (
+        <>
+          <p className="small">{shell}:</p>
+          <CopyRow text={command!} what="the OpenCode command" />
+          <p className="small muted">
+            Keep the single quotes: OpenCode saves a reference to <code>{`{env:${VARIABLE}}`}</code> and reads the token when
+            it starts. Works with any model in OpenCode (Claude, GPT, Gemini, DeepSeek, Kimi, Qwen, or local models).
+          </p>
+          <p className="small">
+            Then run <code>opencode mcp list</code> to check it connects, and start OpenCode from a new terminal (type{" "}
+            <code>opencode</code>).
+          </p>
+          <details className="small agent-setup-more">
+            <summary>Or add it to opencode.json</summary>
+            <p>Add this to your global or project <code>opencode.json</code>:</p>
+            <CopyRow text={opencodeTokenConfig(mcpUrl, kind)} what="the OpenCode settings" />
+          </details>
+          <NotConnecting os={os} kind={kind} />
+        </>
+      );
     case "grok":
       return (
         <>
@@ -375,8 +540,8 @@ function ConnectSteps({ tool, os, mcpUrl, kind }: { tool: SetupTool; os: SetupOs
       return (
         <>
           <p className="small">
-            Look in your tool's settings for <b>MCP servers</b>, <b>connectors</b> or <b>integrations</b>, and add a server
-            with:
+            Look in your tool's settings (such as Cline, Roo Code, Amp, or custom scripts) for <b>MCP servers</b>,{" "}
+            <b>connectors</b> or <b>integrations</b>, and add a remote HTTP server with:
           </p>
           <dl className="agent-setup-details small">
             <dt>Address (URL)</dt>
@@ -386,7 +551,8 @@ function ConnectSteps({ tool, os, mcpUrl, kind }: { tool: SetupTool; os: SetupOs
             <dt>Header</dt>
             <dd>
               <code>Authorization</code> with the value <code>Bearer</code>, a space, then your token. If the tool can read
-              it from an environment variable, use <code>{VARIABLE}</code>.
+              it from an environment variable, use <code>{VARIABLE}</code> (for example <code>{"${env:" + VARIABLE + "}"}</code>{" "}
+              or <code>{"{env:" + VARIABLE + "}"}</code>).
             </dd>
           </dl>
           <p className="small">

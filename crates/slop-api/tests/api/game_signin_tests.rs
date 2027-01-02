@@ -1021,3 +1021,271 @@ async fn closing_an_account_ends_what_games_know(db: PgPool) {
     let (status, _) = swap(&app, &client_id, &secret, &code, &[]).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[sqlx::test(migrator = "slop_api::MIGRATOR")]
+async fn game_social_friends_presence_join_invites_and_recent_players(db: PgPool) {
+    let app = test_app(db).await;
+    let (_, client_id, secret) = game_with_signin(&app, "quest").await;
+    let (pat_id, pat) = app.user("Pat", "US").await;
+    let (sam_id, sam) = app.user("Sam", "US").await;
+    let (lee_id, lee) = app.user("Lee", "US").await;
+    let (kim_id, kim) = app.user("Kim", "US").await;
+
+    // Pat & Sam are friends; Pat & Kim are friends (but Kim hasn't played quest); Lee is a stranger.
+    for (a_cookie, b_id, b_cookie) in [(&pat, sam_id, &sam), (&pat, kim_id, &kim)] {
+        assert_eq!(
+            app.send(
+                req(Method::POST, "/v1/me/friends")
+                    .cookie(a_cookie)
+                    .json(json!({ "user": b_id.to_string() }))
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            app.send(req(Method::POST, format!("/v1/me/friends/{pat_id}/accept")).cookie(b_cookie))
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+    }
+
+    // Pat, Sam, and Lee sign in to `quest`; Kim does NOT.
+    let mut tokens = Vec::new();
+    for cookie in [&pat, &sam, &lee] {
+        assert_eq!(
+            say(&app, cookie, "quest", true).await.status(),
+            StatusCode::OK
+        );
+        let code = launch(&app, cookie, "quest").await["signin_code"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let (st, body) = swap(&app, &client_id, &secret, &code, &[]).await;
+        assert_eq!(st, StatusCode::OK);
+        tokens.push((
+            body["access_token"].as_str().unwrap().to_string(),
+            body["player"]["id"].as_str().unwrap().to_string(),
+        ));
+    }
+    let (pat_tok, _pat_pid) = &tokens[0];
+    let (sam_tok, sam_pid) = &tokens[1];
+    let (_lee_tok, lee_pid) = &tokens[2];
+
+    // 1. Game friends list: Pat only sees Sam (friend who also plays `quest`), never Kim (didn't opt in) or Lee (not a friend).
+    let res = app
+        .send(
+            req(Method::GET, "/v1/game-signin/friends")
+                .header("authorization", format!("Bearer {pat_tok}")),
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let gf = body_json(res).await;
+    assert_eq!(gf["friends"].as_array().unwrap().len(), 1);
+    assert_eq!(gf["friends"][0]["id"], sam_pid.as_str());
+    assert_eq!(gf["friends"][0]["name"], "Sam");
+    assert_eq!(gf["friends"][0]["playing_this_game"], false);
+
+    // 2. Live presence + Join game: Sam publishes a joinable lobby.
+    let res = app
+        .send(
+            req(Method::PUT, "/v1/game-signin/presence")
+                .header("authorization", format!("Bearer {sam_tok}"))
+                .json(json!({ "status": "In lobby (1/4)", "join_code": "ROOM-7492", "joinable_by": "friends" })),
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::OK);
+
+    // Pat sees Sam's joinable lobby both inside the game AND on SLAPorSLOP's Friends list.
+    let gf = body_json(
+        app.send(
+            req(Method::GET, "/v1/game-signin/friends")
+                .header("authorization", format!("Bearer {pat_tok}")),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(gf["friends"][0]["playing_this_game"], true);
+    assert_eq!(gf["friends"][0]["status"], "In lobby (1/4)");
+    assert_eq!(gf["friends"][0]["joinable"], true);
+    assert_eq!(gf["friends"][0]["join_code"], "ROOM-7492");
+
+    let pat_friends = body_json(
+        app.send(req(Method::GET, "/v1/me/friends").cookie(&pat))
+            .await,
+    )
+    .await;
+    let sam_row = pat_friends["friends"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "Sam")
+        .unwrap();
+    assert_eq!(sam_row["playing"]["slug"], "quest");
+    assert_eq!(sam_row["playing"]["can_join"], true);
+    assert_eq!(sam_row["playing"]["join_code"], "ROOM-7492");
+
+    // Pat clicks "Join game" on Sam; Lee (not a friend) is forbidden.
+    let join_res = app
+        .send(req(Method::POST, format!("/v1/me/friends/{sam_id}/join")).cookie(&pat))
+        .await;
+    assert_eq!(join_res.status(), StatusCode::OK);
+    let target = body_json(join_res).await;
+    assert_eq!(target["app_slug"], "quest");
+    assert_eq!(target["join_code"], "ROOM-7492");
+    assert_eq!(
+        app.send(req(Method::POST, format!("/v1/me/friends/{sam_id}/join")).cookie(&lee))
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+
+    // 3. Invite to game: Pat sends an invite from inside the game to Sam (works) and to Lee (403 Forbidden).
+    let inv_res = app
+        .send(
+            req(Method::POST, "/v1/game-signin/invites")
+                .header("authorization", format!("Bearer {pat_tok}"))
+                .json(json!({ "to_player_id": sam_pid, "join_code": "SQUAD-99", "message": "Hop in!" })),
+        )
+        .await;
+    assert_eq!(inv_res.status(), StatusCode::CREATED);
+    let inv_id = body_json(inv_res).await["id"].as_str().unwrap().to_string();
+
+    assert_eq!(
+        app.send(
+            req(Method::POST, "/v1/game-signin/invites")
+                .header("authorization", format!("Bearer {pat_tok}"))
+                .json(json!({ "to_player_id": lee_pid, "join_code": "SQUAD-99" })),
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+
+    // Sam sees the invite both in-game and on `/v1/me/friends`, then accepts it.
+    let in_game_inv = body_json(
+        app.send(
+            req(Method::GET, "/v1/game-signin/invites")
+                .header("authorization", format!("Bearer {sam_tok}")),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(in_game_inv["invites"].as_array().unwrap().len(), 1);
+    assert_eq!(in_game_inv["invites"][0]["join_code"], "SQUAD-99");
+
+    let sam_friends = body_json(
+        app.send(req(Method::GET, "/v1/me/friends").cookie(&sam))
+            .await,
+    )
+    .await;
+    assert_eq!(sam_friends["game_invites"].as_array().unwrap().len(), 1);
+    assert_eq!(sam_friends["game_invites"][0]["from_name"], "Pat");
+    assert_eq!(sam_friends["my_playing"]["join_code"], "ROOM-7492");
+
+    // Sam can't invite Kim (not Sam's friend), while Pat CAN invite Kim (Pat's friend who hasn't
+    // even launched `quest` yet) from the SLAPorSLOP UI!
+    assert_eq!(
+        app.send(
+            req(Method::POST, "/v1/me/game-invites")
+                .cookie(&sam)
+                .json(json!({ "to_user_id": kim_id, "message": "Try this game!" }))
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.send(
+            req(Method::PUT, "/v1/game-signin/presence")
+                .header("authorization", format!("Bearer {pat_tok}"))
+                .json(json!({ "status": "Hosting", "join_code": "PAT-HOST", "joinable_by": "invite_only" })),
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.send(
+            req(Method::POST, "/v1/me/game-invites")
+                .cookie(&pat)
+                .json(json!({ "to_user_id": kim_id, "message": "Try this game!" }))
+        )
+        .await
+        .status(),
+        StatusCode::CREATED
+    );
+
+    let accepted = app
+        .send(req(Method::POST, format!("/v1/me/game-invites/{inv_id}/accept")).cookie(&sam))
+        .await;
+    assert_eq!(accepted.status(), StatusCode::OK);
+    assert_eq!(body_json(accepted).await["join_code"], "SQUAD-99");
+
+    // 4. Recently played with: Pat's game reports playing with Lee (via Lee's pairwise player_id).
+    let rp_res = app
+        .send(
+            req(Method::POST, "/v1/game-signin/recent-players")
+                .header("authorization", format!("Bearer {pat_tok}"))
+                .json(json!({ "player_ids": [lee_pid] })),
+        )
+        .await;
+    assert_eq!(rp_res.status(), StatusCode::OK);
+    assert_eq!(body_json(rp_res).await["recorded"], 1);
+
+    // Both Pat and Lee see each other under `recent_players` with `friend: "none"`, ready to add!
+    let pat_friends = body_json(
+        app.send(req(Method::GET, "/v1/me/friends").cookie(&pat))
+            .await,
+    )
+    .await;
+    assert_eq!(pat_friends["recent_players"].as_array().unwrap().len(), 1);
+    assert_eq!(pat_friends["recent_players"][0]["name"], "Lee");
+    assert_eq!(pat_friends["recent_players"][0]["app_slug"], "quest");
+    assert_eq!(pat_friends["recent_players"][0]["friend"], "none");
+
+    let lee_friends = body_json(
+        app.send(req(Method::GET, "/v1/me/friends").cookie(&lee))
+            .await,
+    )
+    .await;
+    assert_eq!(lee_friends["recent_players"][0]["name"], "Pat");
+
+    // Dismissing Lee removes Lee from Pat's recent players list.
+    assert_eq!(
+        app.send(req(Method::DELETE, format!("/v1/me/recent-players/{lee_id}")).cookie(&pat))
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let pat_friends = body_json(
+        app.send(req(Method::GET, "/v1/me/friends").cookie(&pat))
+            .await,
+    )
+    .await;
+    assert_eq!(pat_friends["recent_players"].as_array().unwrap().len(), 0);
+
+    // Clearing presence removes Sam's live playing status.
+    assert_eq!(
+        app.send(
+            req(Method::DELETE, "/v1/game-signin/presence")
+                .header("authorization", format!("Bearer {sam_tok}")),
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    let pat_friends = body_json(
+        app.send(req(Method::GET, "/v1/me/friends").cookie(&pat))
+            .await,
+    )
+    .await;
+    let sam_row = pat_friends["friends"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "Sam")
+        .unwrap();
+    assert!(sam_row.get("playing").is_none());
+}

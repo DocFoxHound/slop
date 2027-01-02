@@ -609,10 +609,11 @@ says from when the next can go in. If you need to go sooner (you're entering a j
 to go sooner** there and say why: SLAPorSLOP staff can allow one more, or lift the wait for your
 account. An AI agent's tools answer `new_app_wait`, and only you can ask.
 
-**Game jams:** now and then SLAPorSLOP sets a theme, a deadline and prizes, on [Game jams](/jams).
-Enter something new, one app per maker, on the jam's page or your app's Overview: a draft is fine,
-and it shows among the entries once it's in the store. Players' ordinary votes rank the entries. Some
-jams let entries in the store without the two weeks between new apps; the jam's page says so.
+**Build-Offs:** now and then SLAPorSLOP sets a theme, a deadline and prizes, on [Build-Offs](/jams).
+Every eligible new app or game submitted while a Build-Off runs is entered automatically (drafts show
+among the entries once they're in the store), and users may only win one prize across all of their
+applications. Prizes are judged by SLAPorSLOP alongside players' ordinary Slaps / Slop ratings. Some
+Build-Offs let entries in the store without the two weeks between new apps; the Build-Off's page says so.
 
 **A rating badge for your GitHub page or website:** your app's Settings tab has the code, a picture that
 shows your rating as it is now and opens your store page. For a README:
@@ -1802,6 +1803,9 @@ it changes.
      then type `/mcp` in Claude Code (or run `claude mcp login slaporslop`).
    - Claude (web, desktop or phone app): **Customize → Connectors → Add custom connector**, with
      that address as the URL, then **Connect**.
+   - Antigravity (`agy` CLI / App / IDE): `agy mcp add slaporslop https://slaporslop.games/mcp`,
+     then type `/mcp` in `agy`, select `slaporslop`, and choose **Authenticate** (or in the
+     Antigravity App: **Plugins → Installed → MCP Servers → + → + Custom**).
    - ChatGPT: [chatgpt.com/plugins](https://chatgpt.com/plugins) → **+** → **Add custom MCP
      server**, that address, authentication **OAuth**, then **Create as a plugin**.
    - Codex: `codex mcp add slaporslop --url https://slaporslop.games/mcp`, then
@@ -1810,6 +1814,13 @@ it changes.
      `~/.cursor/mcp.json`.
    - Gemini CLI: `gemini mcp add --scope user --transport http slaporslop https://slaporslop.games/mcp`,
      then `/mcp auth slaporslop`.
+   - VS Code / GitHub Copilot: Command Palette → **MCP: Add Server** → **HTTP** → paste
+     `https://slaporslop.games/mcp`, name it `slaporslop`, save to **Global**.
+   - Windsurf: `{"mcpServers": {"slaporslop": {"serverUrl": "https://slaporslop.games/mcp"}}}` in
+     `~/.codeium/windsurf/mcp_config.json`, then click **Refresh** in Cascade's MCP panel.
+   - OpenCode (Claude, GPT, Gemini, DeepSeek, Kimi, Qwen, local models):
+     `opencode mcp add slaporslop --url https://slaporslop.games/mcp --global`, then
+     `opencode mcp auth slaporslop`.
    - Grok Build: `grok mcp add --transport http slaporslop https://slaporslop.games/mcp`.
 2. **Approve it.** Your tool opens SLAPorSLOP in your browser. Sign in, check which tool is asking
    and where approving sends you, and choose what it can do: look, or also publish; all your apps
@@ -1844,10 +1855,16 @@ tool asks you to sign in and approve it again.
    Claude Code's `!`), then connect your tool with a reference to that variable, so the token
    itself never appears in a command or setting the AI sees. For example, Claude Code:
    `claude mcp add --transport http --scope user slop <MCP address> --header 'Authorization: Bearer ${SLOP_TOKEN}'`
-   (keep the single quotes); Codex: `codex mcp add slop --url <MCP address> --bearer-token-env-var SLOP_TOKEN`.
-   Other tools: the MCP address the page shows, with the header
-   `Authorization: Bearer <your token>`, set in the tool's MCP or connector settings (or SLAPorSLOP's
-   API with the same header).
+   (keep the single quotes); Antigravity (`agy`):
+   `agy mcp add --type http -H "Authorization: Bearer $SLOP_TOKEN" slop <MCP address>` (on
+   Windows PowerShell use `$env:SLOP_TOKEN`); Gemini CLI:
+   `gemini mcp add --scope user --transport http slop <MCP address> --header 'Authorization: Bearer ${SLOP_TOKEN}'`;
+   Codex: `codex mcp add slop --url <MCP address> --bearer-token-env-var SLOP_TOKEN`;
+   OpenCode: `opencode mcp add slop --url <MCP address> --global --header 'Authorization=Bearer {env:SLOP_TOKEN}'`.
+   Cursor, VS Code / Copilot, and Windsurf read `${env:SLOP_TOKEN}` in their MCP JSON config;
+   other tools (Grok Build, Cline, Roo Code) take the MCP address the page shows with the header
+   `Authorization: Bearer <your token>`, set in the tool's MCP or connector settings (or
+   SLAPorSLOP's API with the same header).
 
 **When a token runs out:** the page shows how long each token has left. SLAPorSLOP tells you a week
 and a day before one expires (and when it has), and so does your agent. **Make a replacement**
@@ -2280,9 +2297,11 @@ It works for browser games too, and for copies started outside SLAPorSLOP, throu
 "Sign in with…" button: it's standard OpenID Connect, so ready-made sign-in libraries work.
 
 **What your game learns:** an ID for the player that only your game gets (each game gets a
-different one, so makers can't match players across games), the name they show everyone, and
-their picture. **Never** their email, their SLAPorSLOP account ID, their friends, their country or
-age, or whether they donated. Players change their names: key your accounts on the ID.
+different one, so makers can't match players across games), the name they show everyone, their
+picture, and which of their SLAPorSLOP friends have also signed in to **your** game (using their
+per-game IDs, for Join game, Invite to game, and Recently played with). **Never** their email,
+their real SLAPorSLOP account ID, friends who haven't played your game, their country or age, or
+whether they donated. Players change their names: key your accounts on the ID.
 
 **You need a server.** The secret that swaps a code for the player must stay on a computer you
 control. A game without a server can't check who's playing, and a secret inside the game's files
@@ -2407,6 +2426,31 @@ stay the same if you turn it on again.
 **Testing it.** Turn it on, say yes as a player, and launch your game from the SLAPorSLOP app: your
 game sees `SLOP_SIGNIN_CODE`. To try the swap by hand, print the code and run the `curl` above
 within 15 minutes.
+
+### Friends, Join Game, Invites & Recently Played With
+
+Once your game has a player's Bearer `access_token` from `/v1/game-signin/token`, it can integrate
+directly with SLAPorSLOP's friends list (all endpoints use `Authorization: Bearer <access_token>`
+and pairwise per-game `player_id`s — never real SLAPorSLOP account IDs):
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /v1/game-signin/friends` | Returns the player's SLAPorSLOP friends who have also signed in to your game (`id`, `name`, `picture`, `playing_this_game`, `status`, `joinable`, `join_code`) |
+| `PUT /v1/game-signin/presence` | Publishes live presence so friends see **Playing &lt;Your Game&gt;** and a **Join game** button on SLAPorSLOP: `{"status": "In lobby (2/4)", "join_code": "ROOM-7492", "joinable_by": "friends" \| "invite_only" \| "none"}`. Expires after 5 minutes; refresh every ~2 minutes while in a match/lobby, and call `DELETE /v1/game-signin/presence` when leaving |
+| `POST /v1/game-signin/invites` | Sends an **Invite to game** notification to a friend in your game: `{"to_player_id": "…", "join_code": "ROOM-7492", "message": "Join our squad!"}` (`GET /v1/game-signin/invites` lists pending incoming invites for in-game popups) |
+| `POST /v1/game-signin/recent-players` | Records people this player just played with: `{"player_ids": ["…", "…"]}` (up to 32 per-game IDs). Both players immediately see each other under **Recently played with** on SLAPorSLOP with a one-click **+ Add friend** button |
+
+**Receiving a Join Game / Invite launch:**
+
+- **Browser games:** SLAPorSLOP opens your play address with `?slop_join=<join_code>`. Read it on
+  startup (`new URLSearchParams(location.search).get("slop_join")`) and connect straight to that
+  lobby or room.
+- **Desktop games:** SLAPorSLOP launches your game with the `SLOP_JOIN_CODE` environment variable
+  set to the friend's `join_code`. Check `SLOP_JOIN_CODE` at startup to join their lobby directly.
+
+Players who have active presence with a `join_code` can also click **Invite to game** directly from
+SLAPorSLOP's Friends page or Friends & Chat dock to invite any of their SLAPorSLOP friends — even
+friends who haven't launched your game yet.
 
 ## Checklist for agents
 

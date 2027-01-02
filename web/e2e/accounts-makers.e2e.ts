@@ -148,7 +148,18 @@ test.describe("AI agent token setup and expiry", () => {
     for (const os of ["Windows", "macOS", "Linux"]) {
       await computers.getByRole("tab", { name: os }).click();
       await expect(computers.getByRole("tab", { name: os })).toHaveAttribute("aria-selected", "true");
-      for (const tool of ["Claude Code", "Codex (OpenAI)", "Grok Build (xAI)", "Other AI tools"]) {
+      for (const tool of [
+        "Claude Code",
+        "Antigravity (agy)",
+        "Gemini CLI",
+        "Codex (OpenAI)",
+        "Cursor",
+        "VS Code / Copilot",
+        "Windsurf",
+        "OpenCode",
+        "Grok Build (xAI)",
+        "Other AI tools",
+      ]) {
         await tools.getByRole("tab", { name: tool }).click();
         for (const more of await setup.locator("details").all()) await more.evaluate((d) => ((d as HTMLDetailsElement).open = true));
         const blocks = await setup.locator("pre").allTextContents();

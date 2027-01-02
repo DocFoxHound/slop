@@ -106,14 +106,14 @@ describe("a jam on an app's Manage page", () => {
     const one = vi.spyOn(api.jams, "one").mockResolvedValue(page);
     const enter = vi.spyOn(api.jams, "enter").mockResolvedValue({
       ...page,
-      mine: { entry: { slug: "pond", title: "Pond", in_store: false }, can_enter: [] },
+      mine: { entries: [{ slug: "pond", title: "Pond", in_store: false }], entry: { slug: "pond", title: "Pond", in_store: false }, can_enter: [] },
     });
-    vi.spyOn(api.jams, "leave").mockResolvedValue(page);
+    const leave = vi.spyOn(api.jams, "leave").mockResolvedValue(page);
     const told = vi.fn();
     window.addEventListener("slop:new-app-limit", told);
     render(<JamPanel slug="pond" title="Pond" />, { wrapper: MemoryRouter });
     fireEvent.click(await screen.findByRole("button", { name: "Enter this app" }));
-    await screen.findByText("This app is your entry.");
+    await screen.findByText("This app is entered in the Build-Off.");
     expect(one).toHaveBeenCalledExactlyOnceWith("tiny");
     expect(enter).toHaveBeenCalledWith("tiny", "pond");
     expect(told).toHaveBeenCalledTimes(1);
@@ -121,6 +121,7 @@ describe("a jam on an app's Manage page", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("status")));
     fireEvent.click(screen.getByRole("button", { name: "Take it out of the Build-Off" }));
     await screen.findByRole("button", { name: "Enter this app" });
+    expect(leave).toHaveBeenCalledWith("tiny", "pond");
     window.removeEventListener("slop:new-app-limit", told);
   });
 

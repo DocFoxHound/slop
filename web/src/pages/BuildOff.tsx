@@ -85,7 +85,7 @@ export function BuildOff() {
         <p>
           Other storefronts push AI-assisted builders away or bury solo open-source projects. SLAPorSLOP exists to welcome
           AI-built software while proving quality the right way: public open-source code, scanned builds (and checked browser
-          addresses), zero sales cuts, and honest <b>Slaps / Slop</b> ratings from real players.
+          addresses), free listing (just a 5% fee on player donations), and honest <b>Slaps / Slop</b> ratings from real players.
         </p>
         <p>
           The Spring 2027 Build-Off gives solo developers, vibe coders, and small teams a real deadline, a store full of curious
@@ -173,8 +173,12 @@ export function BuildOff() {
             games and Windows/Linux downloads are both eligible).
           </li>
           <li>
-            <b>One entry per maker:</b> You can change which app is your entry up until the deadline. Each entry can win at most
-            one cash prize (the highest prize it qualifies for) so rewards reach more makers.
+            <b>Every application submitted is entered:</b> Every eligible open-source app or game you publish on SLAPorSLOP
+            during the Build-Off is entered automatically — you're welcome to submit multiple projects.
+          </li>
+          <li>
+            <b>One prize per user:</b> Users may only win one prize across all of their applications (the highest prize they
+            qualify for) so rewards reach more makers.
           </li>
           <li>
             <b>Donations enabled for payout:</b> Because prizes are paid through your app's SLAPorSLOP donation box, winners must
@@ -202,7 +206,7 @@ export function BuildOff() {
           </li>
           <li>
             <b>Publish it on SLAPorSLOP</b> — either on the <Link to="/publish">Publish page</Link> or in one step using your AI
-            coding agent (Claude Code, Cursor, Gemini CLI, Codex, etc.). Paste this prompt into your agent:
+            coding agent (Claude Code, Antigravity, Cursor, Gemini CLI, Codex, etc.). Paste this prompt into your agent:
             <div className="buildoff-prompt">
               <CopyLine text={buildOffAgentPrompt(siteAddress())} label="Copy Build-Off prompt for your AI agent" />
             </div>
@@ -216,14 +220,15 @@ export function BuildOff() {
             <b>Share it &amp; collect Slaps:</b>{" "}
             {activeJam?.phase === "running" ? (
               <>
-                Make sure your app is entered on the <Link to={`/jams/${activeJam.slug}#enter`}>{activeJam.title} page</Link>,
-                then share your store link in the <ExternalLink href={DISCORD_URL}>SLAPorSLOP Discord</ExternalLink> to get
-                playtesters and Slaps!
+                Every eligible app you submit is entered automatically on the{" "}
+                <Link to={`/jams/${activeJam.slug}`}>{activeJam.title} page</Link>. Share your store link in the{" "}
+                <ExternalLink href={DISCORD_URL}>SLAPorSLOP Discord</ExternalLink> to get playtesters and Slaps!
               </>
             ) : (
               <>
-                Share your store link in the <ExternalLink href={DISCORD_URL}>SLAPorSLOP Discord</ExternalLink> for playtesters
-                and feedback, and check <Link to="/jams">Build-Offs</Link> for the live entry list.
+                Every eligible app you publish is entered automatically. Share your store link in the{" "}
+                <ExternalLink href={DISCORD_URL}>SLAPorSLOP Discord</ExternalLink> for playtesters and feedback, and check{" "}
+                <Link to="/jams">Build-Offs</Link> for the live entry list.
               </>
             )}
           </li>

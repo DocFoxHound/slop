@@ -6,7 +6,7 @@ import { useState, type KeyboardEvent } from "react";
 import { Link } from "react-router";
 
 import type { FeaturedApp } from "../api";
-import { Art, StageBadge } from "./ui";
+import { Art, StageBadge, VerdictRibbon } from "./ui";
 
 export function FeaturedCarousel({ slides }: { slides: FeaturedApp[] }) {
   const [index, setIndex] = useState(0);
@@ -23,6 +23,7 @@ export function FeaturedCarousel({ slides }: { slides: FeaturedApp[] }) {
       <div className="featured-slide" role="group" aria-roledescription="slide" aria-label={`${at + 1} of ${slides.length}: ${app.title}`}>
         <Link to={`/app/${app.slug}`} className="featured-art" tabIndex={-1} aria-hidden="true">
           <Art app={app} withName={false} />
+          <VerdictRibbon percent={app.not_slop_percent} />
         </Link>
         <div className="featured-text">
           <span className="eyebrow">Featured</span>

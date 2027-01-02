@@ -844,8 +844,9 @@ pub(crate) async fn put_in_store(tx: &mut sqlx::PgConnection, id: Uuid) -> sqlx:
          where id = $1",
     )
     .bind(id)
-    .execute(tx)
+    .execute(&mut *tx)
     .await?;
+    crate::jams::auto_enter_running(&mut *tx, id).await?;
     Ok(())
 }
 
