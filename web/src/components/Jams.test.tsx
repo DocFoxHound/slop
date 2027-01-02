@@ -12,6 +12,7 @@ import { badgeCode } from "./RatingBadge";
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -81,6 +82,21 @@ describe("the front page's jam notice", () => {
     expect(notice.textContent).toContain("BUILD-OFF WINNERS");
     expect(screen.getByRole("link", { name: /Pond · 1st Place/ }).getAttribute("href")).toBe("/app/pond");
     expect(screen.getByRole("link", { name: "See all entries" }).getAttribute("href")).toBe("/jams/spring");
+  });
+
+  it("shows the closeable Spring 2027 Build-Off announcement when no admin jam exists, and remembers dismissal", async () => {
+    vi.spyOn(api.jams, "list").mockResolvedValue([]);
+    const { unmount } = render(<JamNotice />, { wrapper: MemoryRouter });
+    const notice = await screen.findByRole("region", { name: "Spring 2027 Build-Off: Ship something that slaps" });
+    expect(notice.textContent).toContain("$1,000 1st Prize");
+    expect(screen.getByRole("link", { name: "See rules & prizes" }).getAttribute("href")).toBe("/build-off");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss Build-Off announcement" }));
+    expect(screen.queryByRole("region", { name: /Spring 2027 Build-Off/ })).toBeNull();
+    unmount();
+
+    render(<JamNotice />, { wrapper: MemoryRouter });
+    await waitFor(() => expect(api.jams.list).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("region", { name: /Spring 2027 Build-Off/ })).toBeNull();
   });
 });
 

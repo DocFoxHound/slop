@@ -10,7 +10,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { api, shownCategories, type Category } from "../api";
 import { useLoad } from "../hooks";
 import type { StoreIconName } from "../storeIcons";
-import { jamToAnnounce } from "./Jams";
+import { isSpring2027Active, jamToAnnounce } from "./Jams";
 import { CategoryIcon, StoreIcon, TagIcon } from "./StoreIcons";
 import { DISCORD_URL, ExternalLink } from "./ui";
 
@@ -28,7 +28,7 @@ export function storeSection(
 ): Section {
   if (pathname === "/browse") return "browse";
   if (pathname === "/discover" || pathname === "/recommended") return "discover";
-  if (jamsOnBar && (pathname === "/jams" || pathname.startsWith("/jams/"))) return "jams";
+  if (jamsOnBar && (pathname === "/build-off" || pathname === "/jams" || pathname.startsWith("/jams/"))) return "jams";
   let category: string | undefined;
   // A category's page, or its full list (/browse/<slug>/all).
   if (pathname.startsWith("/browse/")) category = decodeURIComponent(pathname.slice("/browse/".length).split("/")[0]);
@@ -41,7 +41,7 @@ export function storeSection(
   if (category) return ON_BAR.includes(category) ? (category as Section) : "more";
   // "Everything" is search without words; a search with words is just a search.
   if (pathname === "/search") return new URLSearchParams(search).get("q") ? null : "more";
-  if (["/upcoming", "/made-with-people", "/community", "/teams", "/jams"].includes(pathname) || pathname.startsWith("/jams/")) return "more";
+  if (["/upcoming", "/made-with-people", "/community", "/teams", "/jams", "/build-off"].includes(pathname) || pathname.startsWith("/jams/")) return "more";
   return null;
 }
 
@@ -50,7 +50,7 @@ export function StoreNav() {
   const categories = useLoad(() => api.categories(), []);
   const jams = useLoad(() => api.jams.list().catch(() => []), []);
   const activeJam = jams.data ? jamToAnnounce(jams.data) : undefined;
-  const jamsOnBar = Boolean(activeJam);
+  const jamsOnBar = Boolean(activeJam) || isSpring2027Active();
   const section = storeSection(location.pathname, location.search, categories.data, jamsOnBar);
   // A category with hardly anything in it isn't on the bar, unless it's the page you're on.
   const shows = (slug: string) => section === slug || Boolean(shownCategories(categories.data)?.some((c) => c.slug === slug));
@@ -68,7 +68,7 @@ export function StoreNav() {
         {item("games", "/browse/games", "Games", "games")}
         {shows("family") && item("family", "/browse/family", "Kids & Family", "family")}
         {shows("utilities") && item("utilities", "/browse/utilities", "Utilities", "utilities")}
-        {jamsOnBar && item("jams", activeJam ? `/jams/${activeJam.slug}` : "/jams", "Build-Off", "jams")}
+        {jamsOnBar && item("jams", activeJam ? `/jams/${activeJam.slug}` : "/build-off", "Build-Off", "jams")}
       </div>
       <MoreMenu on={section === "more"} categories={shownCategories(categories.data)?.filter((c) => !ON_BAR.includes(c.slug))} />
       <StoreSearch />

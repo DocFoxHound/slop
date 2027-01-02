@@ -173,6 +173,11 @@ const PAGES: &[(&str, &str, &str)] = &[
         "Terms and policies",
         "SLAPorSLOP's terms and policies.",
     ),
+    (
+        "/build-off",
+        "Spring 2027 Build-Off",
+        "Release an original open-source AI-made game or app out of Beta by March 31, 2027 for cash prizes ($1,000 1st, $500 2nd, $250 3rd, $100 Best in Category, $50 Honorable Mentions) delivered via SLAPorSLOP donations.",
+    ),
     ("/source", "Source code", "SLAPorSLOP is open source."),
     ("/contact", "Contact", "How to reach SLAPorSLOP."),
 ];

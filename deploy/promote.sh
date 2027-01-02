@@ -16,7 +16,8 @@ set -euo pipefail
 
 ROOT="${SLOP_DEPLOY_ROOT:-$HOME/slop-deploy}"
 ACTIONS=https://github.com/DocFoxHound/slop/actions
-RUNS_API=https://api.github.com/repos/DocFoxHound/slop/actions/workflows/pipeline.yml/runs
+CI_RUNS_API=https://api.github.com/repos/DocFoxHound/slop/actions/workflows/ci.yml/runs
+LEGACY_RUNS_API=https://api.github.com/repos/DocFoxHound/slop/actions/workflows/pipeline.yml/runs
 yes=
 without_checks=
 over_allowance=
@@ -56,13 +57,16 @@ if running=$(readlink "$ROOT/current" 2>/dev/null); then
     echo "Note: the test server runs ${running:0:12}, not ${dev:0:12} yet (it may still be building)."
   fi
 fi
-# Its pipeline run on dev: main only gets a commit that passed every check and built for Windows.
+# Its CI run on dev: main only gets a commit that passed every check and built for Windows.
 if [ -n "$without_checks" ]; then
-  echo "WARNING: --without-checks: not checking dev's pipeline run for ${dev:0:12}."
+  echo "WARNING: --without-checks: not checking dev's CI run for ${dev:0:12}."
 else
-  runs=$(curl -fsS -H "Accept: application/vnd.github+json" "$RUNS_API?branch=dev&head_sha=$dev&per_page=5" 2>&1) ||
-    die "couldn't ask GitHub about dev's pipeline run ($runs); try again in a minute, or see $ACTIONS"
-  verdict=$(printf '%s' "$runs" | python3 -I -c '
+  state=none
+  url=-
+  for api in "$CI_RUNS_API" "$LEGACY_RUNS_API"; do
+    runs=$(curl -fsS -H "Accept: application/vnd.github+json" "$api?branch=dev&head_sha=$dev&per_page=5" 2>&1) ||
+      die "couldn't ask GitHub about dev's CI run ($runs); try again in a minute, or see $ACTIONS"
+    verdict=$(printf '%s' "$runs" | python3 -I -c '
 import json, sys
 runs = json.load(sys.stdin).get("workflow_runs") or []
 if not runs:
@@ -72,14 +76,20 @@ else:
     r = ok[0] if ok else runs[0]
     print((r["conclusion"] or r["status"]), r["html_url"])
 ')
-  state=${verdict%% *}
-  url=${verdict#* }
+    s=${verdict%% *}
+    u=${verdict#* }
+    if [ "$s" != none ]; then
+      state=$s
+      url=$u
+      break
+    fi
+  done
   case "$state" in
-    success) echo "dev's pipeline run passed: $url" ;;
-    none) die "GitHub has no pipeline run for ${dev:0:12} on dev yet (it starts within a minute of the push); try again shortly" ;;
+    success) echo "dev's CI run passed: $url" ;;
+    none) die "GitHub has no CI run for ${dev:0:12} on dev yet (it starts within a minute of the push); try again shortly" ;;
     queued | in_progress | waiting | pending | requested)
-      die "dev's pipeline run for ${dev:0:12} is still going ($url); try again when it has passed (about 30 minutes after the push)" ;;
-    *) die "dev's pipeline run for ${dev:0:12} didn't pass ($state: $url); fix it on dev first" ;;
+      die "dev's CI run for ${dev:0:12} is still going ($url); try again when it has passed (about 10-12 minutes after the push)" ;;
+    *) die "dev's CI run for ${dev:0:12} didn't pass ($state: $url); fix it on dev first" ;;
   esac
 fi
 # The Windows code-signing allowance: every release on main builds, and so signs, the app.
@@ -113,7 +123,6 @@ fi
 # A plain push: GitHub refuses it if main moved meanwhile and it's no longer a fast-forward.
 git push -q origin "$dev:refs/heads/main" || die "not pushed (main changed on GitHub?); run it again"
 echo "main -> ${dev:0:12}."
-echo "GitHub now builds the Windows app (about 10-15 minutes; the checks already passed on dev),"
-echo "then waits for you: open $ACTIONS, pick the newest \"Pipeline\" run on main, Review deployments -> production ->"
-echo "Approve and deploy. slaporslop.games deploys it within minutes after that, and its Windows app"
-echo "follows."
+echo "Open $ACTIONS, pick the newest \"Production Pipeline\" run on main, and click"
+echo "Review deployments -> production -> Approve and deploy once."
+echo "That deploys slaporslop.games immediately and builds/signs the Windows app in parallel."

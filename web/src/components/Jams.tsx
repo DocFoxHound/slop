@@ -13,6 +13,29 @@ import { newAppLimitChanged, waitUntil } from "./NewAppLimit";
 const SOON_DAYS = 14;
 /** How long after ending a jam with winners stays celebrated on the front page. */
 const WINNERS_DAYS = 30;
+/** End of the inaugural Spring 2027 Build-Off (March 31, 2027 23:59:59 UTC). */
+export const SPRING_2027_ENDS_AT = "2027-03-31T23:59:59Z";
+const DISMISS_PREFIX = "slop:jam-dismissed:";
+
+export function isSpring2027Active(now: number = Date.now()): boolean {
+  return now < Date.parse(SPRING_2027_ENDS_AT);
+}
+
+function isDismissed(key: string): boolean {
+  try {
+    return window.localStorage.getItem(DISMISS_PREFIX + key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markDismissed(key: string) {
+  try {
+    window.localStorage.setItem(DISMISS_PREFIX + key, "1");
+  } catch {
+    // Private browsing or disabled storage: dismiss for this session only.
+  }
+}
 
 /** "Ends Jan 11, 2027, 9:30 AM", in the viewer's own time zone. */
 export function jamWhen(jam: Pick<JamSummary, "phase" | "starts_at" | "ends_at">): string {
@@ -52,12 +75,63 @@ export function jamToAnnounce(jams: JamSummary[], now: number = Date.now()): Jam
 /** On the front page while a jam runs, is about to start, or recently announced winners. */
 export function JamNotice() {
   const jams = useLoad(() => api.jams.list(), []);
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   const jam = jams.data && jamToAnnounce(jams.data);
+  const showSpringFallback = jams.data !== undefined && !jam && isSpring2027Active();
+  const key = jam ? `${jam.slug}:${jam.phase}` : showSpringFallback ? "spring-2027" : null;
+  if (!key || dismissedKey === key || isDismissed(key)) return null;
+
+  const dismiss = () => {
+    markDismissed(key);
+    setDismissedKey(key);
+  };
+  const closeBtn = (
+    <button type="button" className="jam-banner-close" aria-label="Dismiss Build-Off announcement" onClick={dismiss}>
+      <span aria-hidden="true">×</span>
+    </button>
+  );
+
+  if (showSpringFallback) {
+    const remaining = daysLeft(SPRING_2027_ENDS_AT);
+    return (
+      <section className="notice invite-notice jam-banner jam-banner-spring" aria-labelledby="jam-notice">
+        {closeBtn}
+        <div className="jam-banner-head">
+          <span className="badge official">SPRING 2027 BUILD-OFF · ON NOW</span>
+          <span className="badge award">
+            <span aria-hidden="true">🏆</span> $1,000 1st Prize · $100 Category Prizes
+          </span>
+          {remaining !== null && (
+            <span className="muted small">
+              {remaining} {remaining === 1 ? "day" : "days"} left
+            </span>
+          )}
+        </div>
+        <h2 id="jam-notice">
+          <Link to="/build-off">Spring 2027 Build-Off: Ship something that slaps</Link>
+        </h2>
+        <p>
+          Release an original, open-source AI-made game or app out of Beta by <b>March 31, 2027</b>. Cash prizes ($1,000 1st,
+          $500 2nd, $250 3rd, $100 Best in Category, $50 Honorable Mentions) delivered through your app's donation box.
+        </p>
+        <div className="jam-banner-actions">
+          <Link to="/build-off" className="btn small slime">
+            See rules &amp; prizes
+          </Link>
+          <Link to="/publish" className="btn small">
+            Publish your app
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
   if (!jam) return null;
 
   if (jam.phase === "ended" && jam.winners && jam.winners.length > 0) {
     return (
       <section className="notice jam-banner jam-winners-banner" aria-labelledby="jam-notice">
+        {closeBtn}
         <div className="jam-banner-head">
           <span className="badge award">
             <span aria-hidden="true">🏆</span> BUILD-OFF WINNERS
@@ -86,6 +160,7 @@ export function JamNotice() {
   const remaining = jam.phase === "running" ? daysLeft(jam.ends_at) : null;
   return (
     <section className="notice invite-notice jam-banner" aria-labelledby="jam-notice">
+      {closeBtn}
       <div className="jam-banner-head">
         <span className="badge official">{jam.phase === "running" ? "BUILD-OFF · ON NOW" : "BUILD-OFF · COMING UP"}</span>
         {jam.prizes.length > 0 && (
@@ -119,6 +194,11 @@ export function JamNotice() {
         {jam.phase === "running" && jam.entries > 0 && (
           <Link to={`/jams/${jam.slug}#entries`} className="btn small">
             Play entries ({jam.entries.toLocaleString()})
+          </Link>
+        )}
+        {isSpring2027Active() && (
+          <Link to="/build-off" className="btn small ghost">
+            Rules &amp; prizes
           </Link>
         )}
       </div>

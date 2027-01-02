@@ -174,7 +174,9 @@ button.chip:disabled { opacity: 0.4; cursor: not-allowed; }
 .invite-notice p { margin: 0 0 6px; }
 /* Flagship Build-Off promo & winners banner on the front page (components/Jams.tsx). */
 .jam-banner {
-  padding: 20px 24px;
+  position: relative;
+  overflow: hidden;
+  padding: 20px 54px 20px 24px;
   min-height: 176px;
   display: flex;
   flex-direction: column;
@@ -184,6 +186,11 @@ button.chip:disabled { opacity: 0.4; cursor: not-allowed; }
     linear-gradient(90deg, rgba(13, 16, 21, 0.96) 0%, rgba(13, 16, 21, 0.88) 54%, rgba(13, 16, 21, 0.18) 84%, rgba(13, 16, 21, 0.08) 100%),
     url("/buildoff-banner.jpg") right center / cover no-repeat;
 }
+.jam-banner-spring {
+  background:
+    linear-gradient(90deg, rgba(13, 16, 21, 0.96) 0%, rgba(13, 16, 21, 0.86) 54%, rgba(13, 16, 21, 0.18) 84%, rgba(13, 16, 21, 0.06) 100%),
+    url("/buildoff-hero.jpg") right center / cover no-repeat;
+}
 .jam-winners-banner {
   border-left: 4px solid var(--warn);
   border-color: rgba(251, 191, 36, 0.42);
@@ -191,30 +198,100 @@ button.chip:disabled { opacity: 0.4; cursor: not-allowed; }
     linear-gradient(90deg, rgba(13, 16, 21, 0.96) 0%, rgba(13, 16, 21, 0.88) 54%, rgba(13, 16, 21, 0.18) 84%, rgba(13, 16, 21, 0.08) 100%),
     url("/buildoff-winners.jpg") right center / cover no-repeat;
 }
-.jam-banner > * { max-width: 64%; }
+.jam-banner > * { max-width: 66%; }
+.jam-banner-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  max-width: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: rgba(13, 16, 21, 0.85);
+  color: var(--text);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.jam-banner-close:hover { border-color: var(--slime); color: var(--slime); }
 .jam-banner-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
 .jam-banner h2 { font-size: 1.25rem; margin: 0 0 6px; }
 .jam-banner p { margin: 0 0 10px; }
 .jam-banner-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .jam-winners-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+
+/* Dedicated Spring 2027 Build-Off landing page (/build-off) */
+.buildoff-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 28px 26px;
+  margin-bottom: 20px;
+  border-color: rgba(163, 230, 53, 0.38);
+  background:
+    linear-gradient(90deg, rgba(13, 16, 21, 0.96) 0%, rgba(13, 16, 21, 0.88) 52%, rgba(13, 16, 21, 0.2) 84%, rgba(13, 16, 21, 0.08) 100%),
+    url("/buildoff-hero.jpg") right center / cover no-repeat;
+}
+.buildoff-hero-content { max-width: 64%; }
+.buildoff-hero h1 { font-size: 2rem; margin: 8px 0 10px; }
+.buildoff-lead { font-size: 1.05rem; margin: 0 0 14px; color: var(--text-2); }
+.buildoff-live-note { margin: 12px 0 0; }
+.buildoff-section { margin-bottom: 20px; }
+.buildoff-section h2 { margin-top: 0; }
+.buildoff-subhead { margin: 18px 0 10px; font-size: 1.05rem; }
+.buildoff-art { margin: 0 0 18px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.buildoff-art img { display: block; width: 100%; height: auto; max-height: 300px; object-fit: cover; }
+.buildoff-prizes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.buildoff-prize-card { display: flex; flex-direction: column; gap: 6px; }
+.buildoff-prize-card.top { border-color: var(--slime); }
+.buildoff-amount { font-size: 1.65rem; font-weight: 800; color: var(--text); margin: 2px 0; }
+.buildoff-cat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.buildoff-cat-card { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: inherit; }
+.buildoff-cat-card:hover { border-color: var(--slime); }
+.buildoff-payout-note { margin: 8px 0 0; }
+.buildoff-rules-list, .buildoff-steps { display: flex; flex-direction: column; gap: 10px; padding-left: 20px; margin: 10px 0 16px; }
+.buildoff-prompt { margin-top: 8px; }
+
 @media (max-width: 720px) {
   .jam-banner,
-  .jam-winners-banner {
+  .jam-banner-spring,
+  .jam-winners-banner,
+  .buildoff-hero {
     min-height: 0;
-    padding: 16px;
     background-position: right center;
   }
   .jam-banner {
+    padding: 16px 48px 16px 16px;
     background:
-      linear-gradient(180deg, rgba(13, 16, 21, 0.88), rgba(13, 16, 21, 0.84)),
+      linear-gradient(180deg, rgba(13, 16, 21, 0.9), rgba(13, 16, 21, 0.86)),
       url("/buildoff-banner.jpg") right center / cover no-repeat;
+  }
+  .jam-banner-spring,
+  .buildoff-hero {
+    background:
+      linear-gradient(180deg, rgba(13, 16, 21, 0.9), rgba(13, 16, 21, 0.86)),
+      url("/buildoff-hero.jpg") right center / cover no-repeat;
   }
   .jam-winners-banner {
     background:
-      linear-gradient(180deg, rgba(13, 16, 21, 0.88), rgba(13, 16, 21, 0.84)),
+      linear-gradient(180deg, rgba(13, 16, 21, 0.9), rgba(13, 16, 21, 0.86)),
       url("/buildoff-winners.jpg") right center / cover no-repeat;
   }
-  .jam-banner > * { max-width: 100%; }
+  .jam-banner > *,
+  .buildoff-hero-content { max-width: 100%; }
 }
 .tile-award { align-self: flex-start; margin: 2px 0; }
 .jam-filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }

@@ -118,3 +118,28 @@ test("a link we hand out counts who opened it, and leaves the address clean", as
   await admin.reload();
   await expect(row.getByRole("cell").nth(1)).toHaveText("1");
 });
+
+test("Spring 2027 Build-Off: closeable storefront banner and accessible landing page", async ({ page }) => {
+  await page.route("**/v1/jams", (route) => route.fulfill({ json: { jams: [] } }));
+  await page.goto("/");
+  const banner = page.getByRole("region", { name: /Spring 2027 Build-Off/ });
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText("$1,000");
+  await banner.getByRole("button", { name: "Dismiss Build-Off announcement" }).click();
+  await expect(banner).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("region", { name: /Spring 2027 Build-Off/ })).toHaveCount(0);
+
+  await page.goto("/build-off");
+  await expect(page.getByRole("heading", { name: "Ship something that slaps.", level: 1 })).toBeVisible();
+  await expect(page.locator("#prizes")).toContainText("$1,000");
+  await expect(page.locator("#prizes")).toContainText("$500");
+  await expect(page.locator("#prizes")).toContainText("$250");
+  await expect(page.locator("#prizes")).toContainText("$100 each");
+  await expect(page.locator("#prizes")).toContainText("$50 each");
+  await expect(page.locator("#rules")).toContainText("Out of Beta by March 31, 2027");
+  await expect(page.locator("#rules")).toContainText("donation box");
+  await expect(page.getByRole("button", { name: "Copy Build-Off prompt for your AI agent" })).toBeVisible();
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(axe.violations).toEqual([]);
+});

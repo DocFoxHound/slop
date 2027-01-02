@@ -1,0 +1,366 @@
+# Parallel CI for `dev` (and reusable by `pipeline.yml` on `main` if a commit wasn't already
+# checked on `dev`). No `production` or `publish-windows` steps appear here: `dev` only checks
+# code, tests, lints, sharded browser tests, and an unsigned Windows build check.
+name: CI
+
+on:
+  push:
+    branches: [dev]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'push' && 'ci-dev' || format('ci-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  web-tests:
+    name: Web tests & build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install, typecheck, test and build
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  rust-lint:
+    name: Rust fmt & clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Case-collision check (Windows compatibility)
+        run: |
+          same=$(git ls-files | sort -f | uniq -di)
+          if [ -n "$same" ]; then
+            echo "::error::names that differ only in capitals (one file on Windows): $same"
+            exit 1
+          fi
+
+      - name: Make room
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/slop-cache/cargo/registry
+            ~/slop-cache/cargo/git
+            target
+          key: ci-lint-${{ hashFiles('deploy/build/Containerfile', 'Cargo.lock') }}
+          restore-keys: ci-lint-
+
+      - name: Build the build image
+        run: docker build -q -t slop-build -f deploy/build/Containerfile deploy/build
+
+      - name: Run cargo fmt --check and clippy
+        run: |
+          mkdir -p ~/slop-cache/cargo target
+          docker run --rm --network=host --user "$(id -u):$(id -g)" \
+            --cap-drop=all --security-opt=no-new-privileges \
+            -e HOME=/tmp/home -e CARGO_HOME=/cache/cargo -e CARGO_INCREMENTAL=0 \
+            -v "$GITHUB_WORKSPACE:/src" -v "$HOME/slop-cache:/cache" \
+            -w /src slop-build bash -euo pipefail -c '
+              cargo fmt --check
+              cargo clippy --locked --all-targets -q -- -D warnings
+            '
+
+  rust-tests:
+    name: Rust tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: docker.io/library/postgres:17@sha256:3cec7eb015ba8adb28139fa5c83b8489cdf0e666e53dfdf20f598ae0cc8739e3
+        env:
+          POSTGRES_USER: slop
+          POSTGRES_PASSWORD: slop
+          POSTGRES_DB: slop
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U slop -q"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make room
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/slop-cache/cargo/registry
+            ~/slop-cache/cargo/git
+            target
+          key: ci-rust-tests-${{ hashFiles('deploy/build/Containerfile', 'Cargo.lock') }}
+          restore-keys: ci-rust-tests-
+
+      - name: Build the build image
+        run: docker build -q -t slop-build -f deploy/build/Containerfile deploy/build
+
+      - name: Run cargo test
+        run: |
+          mkdir -p ~/slop-cache/cargo "$RUNNER_TEMP/out" target
+          docker run --rm --network=host --user "$(id -u):$(id -g)" \
+            --cap-drop=all --security-opt=no-new-privileges \
+            -e HOME=/tmp/home -e CARGO_HOME=/cache/cargo -e CARGO_INCREMENTAL=0 \
+            -e SLOP_TEST_DATABASE_URL=postgres://slop:slop@127.0.0.1:5432/slop \
+            -v "$GITHUB_WORKSPACE:/src" -v "$HOME/slop-cache:/cache" -v "$RUNNER_TEMP/out:/out" \
+            -w /src slop-build bash -uo pipefail -c '
+              run_tests() { DATABASE_URL="$SLOP_TEST_DATABASE_URL" cargo test -q --locked >/out/test.log 2>&1; }
+              if ! run_tests; then
+                if grep -qE "PoolTimedOut|too many clients|connection refused" /out/test.log; then
+                  sleep 60
+                  run_tests || { echo failed >/out/failed; exit 1; }
+                else
+                  failed=$(awk "/^failures:$/ {f=1; next} /^test result:/ {f=0} f && /^    [A-Za-z0-9_:]+$/ {print \$1}" /out/test.log | sort -u)
+                  [ -n "$failed" ] || { echo failed >/out/failed; exit 1; }
+                  cp /out/test.log /out/test-first.log
+                  if DATABASE_URL="$SLOP_TEST_DATABASE_URL" cargo test -q --locked -- --exact $failed >/out/test.log 2>&1; then
+                    echo "$failed" >/out/flaky-tests.txt
+                  else
+                    echo failed >/out/failed
+                    exit 1
+                  fi
+                fi
+              fi
+              touch /out/ok
+            ' || true
+          out="$RUNNER_TEMP/out"
+          if [ -e "$out/ok" ] && [ ! -e "$out/failed" ]; then
+            if [ -s "$out/flaky-tests.txt" ]; then
+              sed 's/^/::warning::flaky Rust test (passed on retry): /' "$out/flaky-tests.txt"
+              { echo "### Flaky Rust tests (passed on retry)"; echo '```'
+                grep -E -A12 "^---- .* stdout ----" "$out/test-first.log" | head -n 150; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+            fi
+            echo "All Rust tests passed."
+            exit 0
+          fi
+          grep -E "panicked at|FAILED|^failures:|^    [a-z_]+$" "$out/test.log" | tail -n 30 || true
+          awk '/^failures:$/ {f=1; next} /^test result:/ {f=0} f && /^    [A-Za-z0-9_:]+$/ {print $1}' "$out/test.log" |
+            sort -u | head -n 6 | sed 's/^/::error::failed Rust test: /' || true
+          grep -E "panicked at" -A3 "$out/test.log" | head -n 8 | sed 's/^/::error::/' || true
+          { echo "### Failed Rust tests"; echo '```'
+            grep -E -A15 "^---- .* stdout ----" "$out/test.log" | head -n 200; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          exit 1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: rust-tests-logs
+          path: ${{ runner.temp }}/out/*.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  e2e-build:
+    name: Build e2e_server
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make room
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/slop-cache/cargo/registry
+            ~/slop-cache/cargo/git
+            target
+          key: ci-e2e-server-${{ hashFiles('deploy/build/Containerfile', 'Cargo.lock') }}
+          restore-keys: ci-e2e-server-
+
+      - name: Build the build image
+        run: docker build -q -t slop-build -f deploy/build/Containerfile deploy/build
+
+      - name: Compile e2e_server
+        run: |
+          mkdir -p ~/slop-cache/cargo target
+          docker run --rm --network=host --user "$(id -u):$(id -g)" \
+            --cap-drop=all --security-opt=no-new-privileges \
+            -e HOME=/tmp/home -e CARGO_HOME=/cache/cargo -e CARGO_INCREMENTAL=0 \
+            -v "$GITHUB_WORKSPACE:/src" -v "$HOME/slop-cache:/cache" \
+            -w /src slop-build cargo build --locked -q -p slop-api --example e2e_server
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-server
+          path: target/debug/examples/e2e_server
+          retention-days: 1
+          if-no-files-found: error
+
+  e2e:
+    name: Browser tests (${{ matrix.shard }}/4)
+    needs: [web-tests, e2e-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    services:
+      postgres:
+        image: docker.io/library/postgres:17@sha256:3cec7eb015ba8adb28139fa5c83b8489cdf0e666e53dfdf20f598ae0cc8739e3
+        env:
+          POSTGRES_USER: slop
+          POSTGRES_PASSWORD: slop
+          POSTGRES_DB: slop
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U slop -q"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: web/dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-server
+          path: target/debug/examples
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/slop-cache/npm
+          key: ci-npm-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: ci-npm-
+
+      - name: Run Playwright shard ${{ matrix.shard }}/4
+        run: |
+          chmod +x target/debug/examples/e2e_server
+          mkdir -p ~/slop-cache/npm "$RUNNER_TEMP/out"
+          docker run --rm --network=host --user "$(id -u):$(id -g)" \
+            --cap-drop=all --security-opt=no-new-privileges \
+            -e HOME=/tmp/home -e npm_config_cache=/cache/npm -e CI=true \
+            -e SLOP_E2E_PREBUILT=1 \
+            -e SLOP_TEST_DATABASE_URL=postgres://slop:slop@127.0.0.1:5432/slop \
+            -v "$GITHUB_WORKSPACE:/src" -v "$HOME/slop-cache:/cache" -v "$RUNNER_TEMP/out:/out" \
+            -w /src/web \
+            mcr.microsoft.com/playwright:v1.64.1-noble@sha256:bdfda2a8fdf48707c5e50a49bd3e06d8d0c759153dc8ee057d8a81c3450bb3e9 \
+            bash -uo pipefail -c '
+              npm ci --silent --no-audit --no-fund >/out/npm.log 2>&1 || { cat /out/npm.log; exit 1; }
+              npx playwright test --shard='"${{ matrix.shard }}"'/4 >/out/e2e.log 2>&1 && touch /out/ok
+            ' || true
+          out="$RUNNER_TEMP/out"
+          if [ -e "$out/ok" ]; then
+            awk '/^ +[0-9]+ flaky$/ {f=1; next} /^ +[0-9]+ (passed|failed|skipped|did not run|interrupted)/ {f=0} f && /›/' \
+              "$out/e2e.log" 2>/dev/null | head -n 8 | sed 's/^ */::warning::flaky (passed on retry): /' || true
+            for f in $(ls web/e2e/.results/*/error-context.md 2>/dev/null | head -n 3); do
+              echo "::warning title=Flaky: $(basename "$(dirname "$f")")::$(head -n 60 "$f" | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')"
+            done
+            echo "Browser tests shard ${{ matrix.shard }}/4 passed."
+            exit 0
+          fi
+          grep -E "✘|Error:|failed" "$out/e2e.log" | head -n 30 || true
+          grep -E "✘" "$out/e2e.log" | head -n 5 | sed 's/^/::error::/' || true
+          grep -E "Error:|^ *> *[0-9]+ \|" "$out/e2e.log" | head -n 4 | sed 's/^ */::error::/' || true
+          for f in $(ls web/e2e/.results/*/error-context.md 2>/dev/null | head -n 3); do
+            echo "::error title=$(basename "$(dirname "$f")")::$(head -n 60 "$f" | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')"
+          done
+          for f in web/e2e/.results/*/error-context.md; do
+            [ -e "$f" ] || continue
+            { echo "### $(basename "$(dirname "$f")")"; echo '```'; head -n 120 "$f"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          done
+          exit 1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-logs-shard-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/out/*.log
+            web/e2e/.results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  build-windows-check:
+    name: Windows build check (unsigned)
+    # Only on dev pushes: main's pipeline.yml builds and signs production's Windows installer itself.
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Choose the version
+        run: echo "VERSION=0.1.$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows-cargo-
+
+      - name: Set up the app for slaporslop.games
+        env:
+          SITE: https://slaporslop.games
+          CHANNEL: production
+        run: node deploy/desktop-config.js
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Build the installer
+        working-directory: web
+        env:
+          SLOP_API_URL: https://slaporslop.games/
+          SLOP_TRUSTED_KEYS: Y4ONcDe13CHu7blM2TpRSTcxuQ3Jc5yl2jrSLfJkav0=
+        run: npm run desktop:build:windows
+
+      - name: Check the installer
+        run: |
+          exe="target/release/bundle/nsis/Slop_${VERSION}_x64-setup.exe"
+          test -f "$exe" || { echo "::error::no installer at $exe"; ls target/release/bundle/nsis; exit 1; }

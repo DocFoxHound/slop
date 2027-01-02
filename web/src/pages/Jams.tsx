@@ -9,7 +9,7 @@ import { Link, useParams } from "react-router";
 import { api, type JamPage as Jam, type JamSummary } from "../api";
 import { CopyLine, siteAddress } from "../components/CopyLine";
 import { Explain } from "../components/Fold";
-import { daysLeft, entriesText, jamWhen, JamSaid, useJamEntry } from "../components/Jams";
+import { daysLeft, entriesText, isSpring2027Active, jamWhen, JamSaid, useJamEntry } from "../components/Jams";
 import { StoreFrame } from "../components/StoreNav";
 import { AppTile, ErrorState, Loading, SectionHeader } from "../components/ui";
 import { useDocumentTitle, useLoad } from "../hooks";
@@ -36,6 +36,12 @@ export function Jams() {
       <h1 className="page-title">Build-Offs</h1>
       <p className="muted">
         SLAPorSLOP runs themed Build-Offs with judged prizes, alongside community Slaps / Slop ratings from players.
+        {isSpring2027Active() && (
+          <>
+            {" "}
+            <Link to="/build-off">See the Spring 2027 Build-Off rules &amp; prizes</Link>.
+          </>
+        )}
       </p>
       {jams.error ? (
         <ErrorState error={jams.error} onRetry={jams.reload} />

@@ -36,6 +36,7 @@ import { PeopleEdit } from "./pages/PeopleEdit";
 import { Sim } from "./pages/Sim";
 import { Transparency } from "./pages/Transparency";
 import { Awards } from "./pages/Awards";
+import { BuildOff } from "./pages/BuildOff";
 import { JamPage, Jams } from "./pages/Jams";
 import { Source } from "./pages/Source";
 import { Contact } from "./pages/Contact";
@@ -108,6 +109,7 @@ const router = createBrowserRouter([
       { path: "/legal/:kind", element: <LegalPage /> },
       { path: "/transparency", element: <Transparency /> },
       { path: "/awards", element: <Awards /> },
+      { path: "/build-off", element: <BuildOff /> },
       { path: "/jams", element: <Jams /> },
       { path: "/jams/:slug", element: <JamPage /> },
       { path: "/source", element: <Source /> },
